@@ -999,9 +999,9 @@ void hap_controller_init(const hap_ctrl_callbacks_t *cbs)
     mdns_instance_name_set("FP2 MIoT Bridge");
     BaseType_t ok;
 #if CONFIG_FREERTOS_UNICORE
-    ok = xTaskCreate(hap_ctrl_task, "hap_ctrl", 8192, NULL, 4, NULL);
+    ok = xTaskCreate(hap_ctrl_task, "hap_ctrl", 16384, NULL, 4, NULL);
 #else
-    ok = xTaskCreatePinnedToCore(hap_ctrl_task, "hap_ctrl", 8192, NULL, 4, NULL, 1);
+    ok = xTaskCreatePinnedToCore(hap_ctrl_task, "hap_ctrl", 16384, NULL, 4, NULL, 1);
 #endif
     if (ok != pdPASS) ESP_LOGE(TAG, "Failed to create hap_ctrl task!");
 }

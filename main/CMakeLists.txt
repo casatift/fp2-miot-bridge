@@ -24,7 +24,7 @@ idf_component_register(
          "${SDK_DIR}/src/miot_profiles.c"
          "${SDK_DIR}/port/esp32/miot_port_esp32.c"
     INCLUDE_DIRS "." "${SDK_DIR}/include"
-    EMBED_TXTFILES "qr.js"
+    EMBED_TXTFILES "index.html" "qr.js"
     PRIV_REQUIRES
         bt
         nvs_flash

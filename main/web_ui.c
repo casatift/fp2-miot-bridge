@@ -19,149 +19,10 @@
 
 static const char *TAG = "WEB-UI";
 
-extern const uint8_t qr_js_start[] asm("_binary_qr_js_start");
-extern const uint8_t qr_js_end[]   asm("_binary_qr_js_end");
-
-static const char INDEX_HTML[] =
-"<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
-"<meta name='viewport' content='width=device-width,initial-scale=1'>"
-"<title>FP2 → 米家人在 &amp; HA 桥接器</title>"
-"<style>"
-"body{font-family:system-ui,-apple-system,sans-serif;max-width:980px;margin:16px auto;padding:0 12px;background:#f5f6fa;color:#222}"
-"h1{font-size:19px;margin:0 0 10px}.card{background:#fff;border-radius:10px;padding:14px;margin-bottom:12px;box-shadow:0 1px 4px rgba(0,0,0,.08)}"
-"h2{font-size:15px;margin:0 0 10px;color:#333}input,select{padding:6px 8px;border:1px solid #ccc;border-radius:6px;margin:2px;font-size:13px}"
-"button{padding:6px 11px;border:0;border-radius:6px;background:#2563eb;color:#fff;cursor:pointer;margin:2px;font-size:12px}"
-"button.sec{background:#64748b}button.warn{background:#dc2626}button.ok{background:#16a34a}"
-"table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px solid #eee;padding:7px 5px;text-align:left}"
-".tbl{overflow-x:auto}.row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:6px}"
-".tag{display:inline-block;padding:2px 7px;border-radius:99px;font-size:12px;color:#fff}"
-".on{background:#16a34a}.off{background:#94a3b8}.pair{background:#f59e0b}"
-"pre#logbox{background:#0f172a;color:#e2e8f0;padding:10px;border-radius:8px;height:220px;overflow:auto;font-size:12px;line-height:1.4;white-space:pre-wrap;margin:6px 0 0}"
-".prog{height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden;margin-top:6px;display:none}"
-".prog>div{height:100%;background:#16a34a;width:0%;transition:width .15s}"
-".hk-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:16px}"
-".hk-badge{border:2px solid #111;border-radius:12px;padding:8px 10px 6px;background:#fff;text-align:center;flex:0 0 auto}"
-".hk-code{display:flex;align-items:center;justify-content:center;gap:6px;font-family:ui-monospace,Consolas,monospace;font-size:15px;font-weight:700;letter-spacing:1.5px;margin-bottom:4px;color:#111}"
-".hk-qr svg{display:block;margin:0 auto}"
-"</style><script src='/qr.js'></script></head><body>"
-"<h1>Aqara FP2 → 米家人在 &amp; HA MQTT 桥接器 (ESP32-S3)</h1>"
-"<div class='card' id='sys'>加载中...</div>"
-
-"<div class='card'><h2>1. Wi-Fi &amp; MQTT 配置</h2>"
-"<div class='row'>"
-"<button class='sec' onclick='scanWifi()'>扫描周围 Wi-Fi</button>"
-"<select id='wlist' style='min-width:180px;display:none' onchange='if(this.value)ssid.value=this.value'></select>"
-"</div>"
-"<div class='row'><input id='ssid' placeholder='Wi-Fi SSID'><input id='wpass' type='password' placeholder='Wi-Fi 密码(留空不改)'></div>"
-"<div class='row'><input id='mhost' style='width:165px' placeholder='MQTT IP(如192.168.12.163)'>"
-"<input id='mport' style='width:70px' value='1883' placeholder='端口'>"
-"<input id='muser' placeholder='MQTT 用户名'><input id='mpass' type='password' placeholder='MQTT 密码'>"
-"<input id='mpref' placeholder='主题前缀(fp2bridge)'></div>"
-"<button onclick='saveNet()'>保存并重启</button></div>"
-
-"<div class='card'><h2>2. 扫描或手动配对 Aqara FP2 (HomeKit)</h2>"
-"<div class='row'><button onclick='scanFp2()'>扫描局域网 FP2 (mDNS)</button></div>"
-"<div id='scanRes' style='margin:6px 0;font-size:12px;color:#666'></div>"
-"<div class='row' style='border-top:1px solid #eee;padding-top:8px;margin-top:8px'>"
-"<span style='font-size:12px;color:#555'>手动配对(防mDNS隔离)：</span>"
-"<input id='m_name' placeholder='名称(如客厅FP2)' style='width:120px'>"
-"<input id='m_ip' placeholder='IP(如192.168.12.81)' style='width:135px'>"
-"<input id='m_port' value='51826' placeholder='端口' style='width:65px'>"
-"<input id='m_pin' placeholder='XXX-XX-XXX' style='width:105px'>"
-"<button onclick='manualPair()'>手动配对</button></div></div>"
-
-"<div class='card'><h2>3. 已接入 FP2 列表</h2><div class='tbl' id='fp2List'></div></div>"
-
-"<div class='card'><h2>4. 全部分区 → 独立米家人在映射</h2>"
-"<div style='font-size:12px;color:#666;margin-bottom:8px'>点「米家配对」后打开原版米家 App → + → 添加设备 → 附近设备即可添加独立小米人体存在传感器（含对应 FP2 光照度）。改名会同步刷新 HA 实体名。</div>"
-"<div class='tbl' id='zoneList'></div></div>"
-
-"<div class='card'><h2>5. 桥接回苹果 HomeKit（扫码直接添加）</h2>"
-"<div style='font-size:12px;color:#666;margin-bottom:10px'>iPhone 打开「家庭」App → 右上角 + → 添加配件 → 直接扫描下方二维码即可（默认沿用第 1 台 FP2 的原配对码）。</div>"
-"<div class='hk-wrap'>"
-"<div class='hk-badge'><div class='hk-code'><span>🏠</span><span id='hkCode'>--- -- ---</span></div><div class='hk-qr' id='hkQr'></div></div>"
-"<div style='flex:1;min-width:220px'>"
-"<div class='row' id='hkBar'>加载中...</div>"
-"<div class='row'><input id='hkPin' placeholder='XXX-XX-XXX' style='width:120px'>"
-"<button onclick='setHkPin()'>修改配对码</button>"
-"<button class='warn' onclick='resetHk()'>重置 HomeKit 配对</button></div>"
-"<div style='font-size:12px;color:#666;margin-top:4px'>所有已接入的 FP2 会自动作为独立设备出现在苹果家庭中，后续新增或删除 FP2 也会自动同步。</div>"
-"</div></div></div>"
-
-"<div class='card'><h2>6. 网页 OTA 固件升级</h2>"
-"<div class='row'><input type='file' id='otaFile' accept='.bin'>"
-"<button class='ok' onclick='doOta()'>上传并升级</button>"
-"<span id='otaMsg' style='font-size:12px;color:#555'></span></div>"
-"<div class='prog' id='otaProg'><div id='otaBar'></div></div></div>"
-
-"<div class='card'><h2>7. 实时运行日志</h2>"
-"<div class='row'>"
-"<button class='sec' onclick='toggleLog()' id='logBtn'>暂停刷新</button>"
-"<button class='sec' onclick='clearLog()'>清空日志</button>"
-"</div><pre id='logbox'>加载日志中...</pre></div>"
-
-"<script>"
-"let logPaused=false,otaRunning=false,lastQrUri='';"
-"function renderHkQr(uri,pin){if(!uri||uri===lastQrUri)return;lastQrUri=uri;hkCode.textContent=pin;"
-"try{if(typeof qrcode==='function'){let q=qrcode(0,'M');q.addData(uri);q.make();hkQr.innerHTML=q.createSvgTag(4,2);}}catch(e){}}"
-"async function api(u,o){let r=await fetch(u,o);return r.json();}"
-"async function load(){if(otaRunning)return;try{let d=await api('/api/status');"
-"sys.innerHTML=`MQTT: <span class='tag ${d.mqtt_ok?'on':'off'}'>${d.mqtt_ok?'已连接':'未连接'}</span> &nbsp; Wi-Fi: <b>${d.rssi} dBm</b> &nbsp; 剩余内存: <b>${(d.free_heap/1024).toFixed(1)} KB</b> &nbsp; 固件分区: <b>${d.ota_part}</b> &nbsp; 米家配对中: <b>${d.pair_zone>=0?('Zone #'+d.pair_zone):'无'}</b> ${d.pair_zone>=0?\"<button class='warn' onclick='stopPair()'>停止配对</button>\":''} <button class='sec' onclick='rebootDev()'>重启设备</button>`;"
-"if(!window._inited){window._inited=1;ssid.value=d.net.wifi_ssid;mhost.value=d.net.mqtt_host;mport.value=d.net.mqtt_port||1883;muser.value=d.net.mqtt_user;mpref.value=d.net.mqtt_prefix;hkPin.value=d.hk.pin;}"
-"hkBar.innerHTML=`HomeKit 状态: <span class='tag ${d.hk.paired>0?'on':'off'}'>${d.hk.paired>0?('已配对 '+d.hk.paired+' 台苹果设备'):'待配对'}</span> &nbsp; ID: <code>${d.hk.id}</code>`;"
-"renderHkQr(d.hk.setup_uri,d.hk.pin);"
-"let fh='<table><tr><th>#</th><th>名称</th><th>IP:端口</th><th>HAP ID</th><th>状态</th><th>光照</th><th>操作</th></tr>';"
-"d.fp2.forEach(f=>{fh+=`<tr><td>${f.idx}</td><td><b>${f.name}</b></td><td>${f.ip}:${f.port}</td><td>${f.hap_id}</td>"
-"<td><span class='tag ${f.connected?'on':'off'}'>${f.connected?'在线':'重连中'}</span> ${f.last_err||''}</td>"
-"<td>${f.lux.toFixed(1)} lx</td><td><button class='sec' onclick=\"renameFp2(${f.idx},'${f.name.replace(/'/g,'')}')\">改名</button>"
-"<button class='warn' onclick='delFp2(${f.idx})'>删除</button></td></tr>`;});"
-"fp2List.innerHTML=fh+'</table>';"
-"let zh='<table><tr><th>#</th><th>FP2</th><th>分区名</th><th>有人/光照</th><th>虚拟 MAC</th><th>米家状态</th><th>操作</th></tr>';"
-"d.zones.forEach(z=>{let isP=(d.pair_zone===z.idx);"
-"zh+=`<tr><td>${z.idx}</td><td>FP2#${z.fp2_idx}</td><td><b>${z.name}</b></td>"
-"<td><span class='tag ${z.occupied?'on':'off'}'>${z.occupied?'有人':'无人'}</span> ${z.lux.toFixed(1)}lx</td>"
-"<td><code>${z.mac}</code></td>"
-"<td><span class='tag ${isP?'pair':(z.miot_bound?'on':'off')}'>${isP?'配对中...':(z.miot_bound?'已绑定':'未绑定')}</span></td>"
-"<td><button class='ok' onclick='pairZone(${z.idx})'>米家配对</button>"
-"<button class='sec' onclick=\"renameZone(${z.idx},'${z.name.replace(/'/g,'')}')\">改名</button>"
-"<button class='sec' onclick='toggleZone(${z.idx},${z.miot_enabled?0:1})'>${z.miot_enabled?'禁用':'启用'}</button></td></tr>`;});"
-"zoneList.innerHTML=zh+'</table>';}catch(e){}}"
-"async function loadLogs(){if(logPaused||otaRunning)return;try{let r=await fetch('/api/logs');let t=await r.text();let b=logbox;let atB=(b.scrollTop+b.clientHeight>=b.scrollHeight-25);b.textContent=t;if(atB)b.scrollTop=b.scrollHeight;}catch(e){}}"
-"function toggleLog(){logPaused=!logPaused;logBtn.textContent=logPaused?'恢复刷新':'暂停刷新';}"
-"async function clearLog(){await fetch('/api/logs_clear',{method:'POST'});logbox.textContent='';}"
-"async function scanWifi(){wlist.style.display='inline-block';wlist.innerHTML='<option>正在扫描 Wi-Fi...</option>';"
-"let r=await api('/api/wifi_scan');wlist.innerHTML='<option value=\"\">-- 选择扫描到的 Wi-Fi --</option>';"
-"r.items.forEach(it=>{let o=document.createElement('option');o.value=it.ssid;o.textContent=`${it.ssid} (${it.rssi} dBm)`;wlist.appendChild(o);});}"
-"async function saveNet(){await api('/api/net',{method:'POST',body:JSON.stringify({wifi_ssid:ssid.value,wifi_pass:wpass.value,mqtt_host:mhost.value.trim(),mqtt_port:parseInt(mport.value)||1883,mqtt_user:muser.value,mqtt_pass:mpass.value,mqtt_prefix:mpref.value})});alert('已保存，设备即将重启');}"
-"async function rebootDev(){if(!confirm('确认重启设备？'))return;await fetch('/api/reboot',{method:'POST'});alert('设备重启中...');}"
-"async function scanFp2(){scanRes.innerHTML='正在扫描 mDNS (约 2.5 秒)...';let r=await api('/api/scan');"
-"if(!r.items.length){scanRes.innerHTML='未发现 _hap._tcp 设备（可尝试下方手动输入 IP 配对）';return;}"
-"let h='<table><tr><th>名称</th><th>IP:端口</th><th>ID</th><th>配对状态</th><th>8位HomeKit码</th></tr>';"
-"r.items.forEach((it,i)=>{h+=`<tr><td>${it.name}</td><td>${it.ip}:${it.port}</td><td>${it.hap_id}</td>"
-"<td>${it.unpaired?'可配对':'已绑定'}</td>"
-"<td><input id='pin_${i}' placeholder='XXX-XX-XXX' style='width:105px'>"
-"<button onclick=\"pairFp2('${it.ip}',${it.port},'${it.hap_id}','${it.name}',pin_${i}.value)\">配对</button></td></tr>`;});"
-"scanRes.innerHTML=h+'</table>';}"
-"async function manualPair(){await pairFp2(m_ip.value.trim(),parseInt(m_port.value)||51826,'',m_name.value.trim()||'FP2',m_pin.value.trim());}"
-"async function pairFp2(ip,port,hap_id,name,pin){if(!ip||!pin){alert('请填写 IP 和 8 位配对码（如 123-45-678）');return;}"
-"let r=await api('/api/pair_fp2',{method:'POST',body:JSON.stringify({ip,port,hap_id,name,pin})});"
-"alert(r.ok?'配对成功！':'配对失败: '+r.err);load();}"
-"async function renameFp2(idx,oldN){let n=prompt('输入新的 FP2 名称：',oldN);if(!n)return;await api('/api/rename_fp2',{method:'POST',body:JSON.stringify({idx,name:n.trim()})});load();}"
-"async function renameZone(idx,oldN){let n=prompt('输入新的分区名称（同步到 HA）：',oldN);if(!n)return;await api('/api/rename_zone',{method:'POST',body:JSON.stringify({idx,name:n.trim()})});load();}"
-"async function delFp2(idx){if(!confirm('确认解除配对并删除该 FP2 及其所有分区？'))return;let r=await api('/api/del_fp2',{method:'POST',body:JSON.stringify({idx})});alert(r.unpaired?'已通知 FP2 解除 HomeKit 绑定，现在可直接接回苹果家庭！':'已删除本地记录（FP2 当前离线，如需接回苹果家庭请手动复位 FP2）');load();}"
-"async function pairZone(idx){await api('/api/zone_pair',{method:'POST',body:JSON.stringify({idx,start:1})});load();}"
-"async function stopPair(){await api('/api/zone_pair',{method:'POST',body:JSON.stringify({idx:-1,start:0})});load();}"
-"async function toggleZone(idx,en){await api('/api/zone_toggle',{method:'POST',body:JSON.stringify({idx,enabled:!!en})});load();}"
-"async function setHkPin(){let p=hkPin.value.trim();if(!p)return;let r=await api('/api/hk_pin',{method:'POST',body:JSON.stringify({pin:p})});alert(r.ok?'HomeKit 配对码已更新为 '+r.pin:'请输入 8 位数字配对码');load();}"
-"async function resetHk(){if(!confirm('确认清除所有苹果家庭配对记录，使其恢复待配对状态？'))return;await api('/api/hk_reset',{method:'POST'});alert('已重置 HomeKit 配对');load();}"
-"function doOta(){let f=otaFile.files[0];if(!f){alert('请先选择 .bin 固件文件');return;}"
-"otaRunning=true;otaProg.style.display='block';otaBar.style.width='0%';otaMsg.textContent='正在上传...';"
-"let x=new XMLHttpRequest();x.open('POST','/api/ota',true);x.timeout=120000;"
-"x.upload.onprogress=e=>{if(e.lengthComputable){let p=Math.round(e.loaded*100/e.total);otaBar.style.width=p+'%';otaMsg.textContent='上传中 '+p+'%';}};"
-"x.onload=()=>{if(x.status===200){otaBar.style.width='100%';otaMsg.textContent='升级成功，设备重启中...';setTimeout(()=>location.reload(),6000);}else{otaRunning=false;otaMsg.textContent='升级失败('+x.status+'): '+x.responseText;}};"
-"x.onerror=()=>{otaRunning=false;otaMsg.textContent='网络中断';};x.ontimeout=()=>{otaRunning=false;otaMsg.textContent='上传超时';};x.send(f);}"
-"load();loadLogs();setInterval(load,2500);setInterval(loadLogs,2000);"
-"</script></body></html>";
+extern const uint8_t index_html_start[] asm("_binary_index_html_start");
+extern const uint8_t index_html_end[]   asm("_binary_index_html_end");
+extern const uint8_t qr_js_start[]      asm("_binary_qr_js_start");
+extern const uint8_t qr_js_end[]        asm("_binary_qr_js_end");
 
 static char *read_post_body(httpd_req_t *req)
 {
@@ -199,7 +60,9 @@ static esp_err_t h_favicon(httpd_req_t *req)
 static esp_err_t h_index(httpd_req_t *req)
 {
     httpd_resp_set_type(req, "text/html; charset=utf-8");
-    return httpd_resp_send(req, INDEX_HTML, HTTPD_RESP_USE_STRLEN);
+    size_t len = (size_t)(index_html_end - index_html_start);
+    if (len > 0 && index_html_start[len - 1] == '\0') len--;
+    return httpd_resp_send(req, (const char *)index_html_start, (ssize_t)len);
 }
 
 static esp_err_t h_qr_js(httpd_req_t *req)
@@ -233,6 +96,8 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddNumberToObject(root, "pair_zone", miot_multi_occ_pairing_zone());
     const esp_partition_t *running = esp_ota_get_running_partition();
     cJSON_AddStringToObject(root, "ota_part", running ? running->label : "?");
+    cJSON_AddNumberToObject(root, "max_fp2", MAX_FP2_DEVICES);
+    cJSON_AddNumberToObject(root, "max_zones", MAX_ZONES);
 
     bridge_net_cfg_t *net = app_config_net();
     cJSON *nj = cJSON_AddObjectToObject(root, "net");

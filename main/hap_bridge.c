@@ -957,9 +957,9 @@ void hap_bridge_init(void)
     s_ev_q = xQueueCreate(32, sizeof(hk_ev_t));
     BaseType_t ok;
 #if CONFIG_FREERTOS_UNICORE
-    ok = xTaskCreate(hap_bridge_task, "hap_br", 8192, NULL, 4, NULL);
+    ok = xTaskCreate(hap_bridge_task, "hap_br", 16384, NULL, 4, NULL);
 #else
-    ok = xTaskCreatePinnedToCore(hap_bridge_task, "hap_br", 8192, NULL, 4, NULL, 1);
+    ok = xTaskCreatePinnedToCore(hap_bridge_task, "hap_br", 16384, NULL, 4, NULL, 1);
 #endif
     if (ok != pdPASS) ESP_LOGE(TAG, "Failed to create hap_br task!");
 }
