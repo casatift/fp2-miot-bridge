@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 380" fill="none">
+  <style>
+    .out { stroke: #171817; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; fill: #ffffff; }
+    .line { stroke: #171817; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+    .thin { stroke: #171817; stroke-width: 0.95; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+    .fill { stroke: #171817; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; fill: #ffffff; }
+  </style>
+
+  <!-- 1. Circular Magnetic Base Plate (flat low-profile disc) -->
+  <!-- Base bottom rim + cylindrical wall -->
+  <path class="out" d="M 122 288 L 122 302 A 116 48 0 0 0 354 302 L 354 288 Z"/>
+  <!-- Base top face -->
+  <ellipse class="out" cx="238" cy="288" rx="116" ry="48"/>
+  <!-- Subtle top chamfer ring -->
+  <ellipse class="thin" cx="238" cy="288" rx="108" ry="43.5"/>
+  <!-- Recessed center hinge slot on base plate (signature FP2 feature) -->
+  <path class="line" d="M 206 270 L 280 270 A 16 12 0 0 1 280 296 L 206 296 A 16 12 0 0 1 206 270 Z"/>
+  <path class="thin" d="M 210 274 L 276 274 A 12 8.5 0 0 1 276 292 L 210 292 A 12 8.5 0 0 1 210 274 Z"/>
+
+  <!-- 2. Compact Folding Hinge Arm (connecting base rear-center to puck rear) -->
+  <!-- Lower hinge knuckle -->
+  <path class="fill" d="M 250 282 L 284 282 L 284 265 C 284 258 278 254 271 254 L 256 254 C 249 254 246 259 246 265 Z"/>
+  <!-- Hinge pivot side circle -->
+  <ellipse class="fill" cx="277" cy="272" rx="7" ry="8.5"/>
+  <ellipse class="thin" cx="277" cy="272" rx="3.2" ry="4"/>
+  <!-- Main tilted short folding arm -->
+  <path class="out" d="M 244 264 L 218 202 L 244 192 L 272 256 Z"/>
+  <!-- Arm right thickness face -->
+  <path class="fill" d="M 272 256 L 284 262 L 258 198 L 244 192 Z"/>
+  <!-- Arm recessed rib detail -->
+  <path class="thin" d="M 251 252 L 229 203"/>
+
+  <!-- 3. Aqara FP2 Main Cylindrical Puck Body (64mm dia x 29mm thick, low & compact) -->
+  <!-- Rear shell + side wall (extruded from front ellipse to rear ellipse) -->
+  <g transform="rotate(-14 198 168)">
+    <!-- Side cylinder body connecting rear face (cx=238) and front face (cx=178) -->
+    <path class="out" d="M 178 68 L 238 68 A 88 100 0 0 1 238 268 L 178 268 Z"/>
+    <!-- Mid-body casing seam line (signature FP2 two-piece shell line) -->
+    <path class="thin" d="M 204 68 A 88 100 0 0 1 204 268"/>
+    <!-- Rear edge chamfer line -->
+    <path class="thin" d="M 231 69 A 86 98 0 0 1 231 267"/>
+    <!-- Subtle bottom-side reset button / USB-C recess detail on lower cylinder wall -->
+    <path class="line" d="M 209 253 L 225 253 C 228 253 228 260 225 260 L 209 260 C 206 260 206 253 209 253 Z"/>
+    <!-- Front face outer disc (occludes rear arm for clean CAD hidden-line removal) -->
+    <ellipse class="out" cx="178" cy="168" rx="88" ry="100"/>
+    <!-- Soft rounded front bevel inner ring -->
+    <ellipse class="thin" cx="178" cy="168" rx="81" ry="92.5"/>
+    <!-- Minimalist front face: only the tiny pinhole LED indicator near bottom -->
+    <circle class="line" cx="178" cy="242" r="2.6"/>
+  </g>
+</svg>
