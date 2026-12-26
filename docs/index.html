@@ -18,14 +18,14 @@ header .row{height:69px}
 small,.muted,dt,footer{color:#696d68;font-size:13px}
 #status:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#188459;margin:0 8px 2px 0}
 main{display:grid;grid-template-columns:46% 48%;gap:6%;align-items:center;padding:52px 0 44px}
-figure{margin:0;min-width:0;overflow:hidden}
-figure img{width:100%;display:block;aspect-ratio:1.06;object-fit:contain;mix-blend-mode:multiply}
-figcaption{text-align:center;color:#666c66;font-size:12px;margin-top:16px}
+figure{margin:0;min-width:0}
+figure img{width:100%;display:block;aspect-ratio:1.04;object-fit:contain}
+figcaption{text-align:center;color:#666c66;font-size:12px;margin-top:14px}
 section{min-width:0}
 h1,p,dl{margin:0}
 h1{font-size:29px;line-height:1.4;font-weight:650}
 .mono{font-family:Consolas,ui-monospace,monospace;font-variant-numeric:tabular-nums}
-.version{font-size:15px;color:#17704d;background:transparent;border:0;padding:6px;cursor:pointer;outline:none}
+.version{font-size:15px;color:#17704d;font-weight:550}
 ol{display:flex;list-style:none;margin:27px 0 21px;padding:0;align-items:center}
 li{display:flex;align-items:center;gap:8px;font-size:13px;color:#777b77}
 li:not(:last-child){flex:1}
@@ -37,11 +37,14 @@ dl{border-block:1px solid #dfe2dc;padding:9px 0}
 dl .row{padding:7px 0}
 dd{margin:0;text-align:right;font-size:14px;font-weight:500;max-width:69%;overflow-wrap:anywhere}
 #hint{margin:19px 0 18px;font-size:13px;color:#525952;min-height:42px;line-height:1.65;overflow-wrap:anywhere}
+.btn-group{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 esp-web-install-button{display:block;width:100%}
 button,a{color:inherit;font:inherit;justify-content:center;cursor:pointer;text-decoration:none}
-button.primary{width:100%;border:1px solid #161815;border-radius:8px;background:#161815;color:#fff;padding:12px 16px;font-weight:550;font-size:14.5px}
-button.primary:hover:enabled{background:#30352f}
-button.primary:disabled{opacity:.5;cursor:default}
+button.btn-orange{width:100%;border:1.5px solid #e85d1a;border-radius:8px;background:#e85d1a;color:#fff;padding:12px 14px;font-weight:600;font-size:14.5px;transition:background .15s,border-color .15s}
+button.btn-orange:hover:enabled{background:#cf4f12;border-color:#cf4f12}
+button.btn-outline{width:100%;border:1.5px solid #171817;border-radius:8px;background:transparent;color:#171817;padding:12px 14px;font-weight:600;font-size:14.5px;transition:background .15s}
+button.btn-outline:hover:enabled{background:#ecefe9}
+button:disabled{opacity:.5;cursor:default}
 button svg,a svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 footer{border-top:1px solid #dfe2dc;padding:20px 0 14px}
 footer a:hover{text-decoration:underline;color:#171817}
@@ -51,12 +54,13 @@ footer a:hover{text-decoration:underline;color:#171817}
   .wrap{width:min(500px,90%)}
   header .row{height:57px}
   main{display:block;padding:24px 0}
-  figure img{height:220px;transform:scale(1.12)}
+  figure img{height:230px}
   figcaption{margin:6px 0 22px}
   h1{font-size:24px}
   ol{margin:18px 0}
   li{gap:5px}
   li:not(:last-child):after{margin:0 6px}
+  .btn-group{grid-template-columns:1fr}
   footer.row{flex-direction:column-reverse;align-items:flex-start;gap:14px}
 }
 </style>
@@ -79,17 +83,14 @@ footer a:hover{text-decoration:underline;color:#171817}
 <div class="wrap">
   <main>
     <figure>
-      <img src="fp2-lineart.svg" alt="Aqara FP2">
+      <img src="fp2-lineart.png" alt="Aqara FP2">
       <figcaption>Aqara FP2　/　ESP32 · C3 · S3　/　MIoT &amp; HA</figcaption>
     </figure>
 
     <section>
       <div class="row">
         <h1>固件安装</h1>
-        <select id="variant" class="mono version" aria-label="固件版本">
-          <option value="uni">通用版 v1.0.0</option>
-          <option value="r8">S3 R8 v1.0.0</option>
-        </select>
+        <span class="mono version">v1.0.0</span>
       </div>
 
       <ol>
@@ -99,21 +100,32 @@ footer a:hover{text-decoration:underline;color:#171817}
       </ol>
 
       <dl>
-        <div class="row"><dt>适配主板</dt><dd id="meta-board">ESP32-S3 · ESP32-C3 · ESP32</dd></div>
-        <div class="row"><dt>容量上限</dt><dd id="meta-cap" class="mono">8 FP2 / 32 分区（C3: 4 / 16）</dd></div>
+        <div class="row"><dt>适配主板</dt><dd>ESP32-S3 · ESP32-C3 · ESP32</dd></div>
+        <div class="row"><dt>容量上限</dt><dd class="mono">通用 8/32 · R8 满血 12/64</dd></div>
         <div class="row"><dt>配网热点</dt><dd class="mono">FP2-MIoT-Bridge</dd></div>
       </dl>
 
-      <p id="hint">接好 USB 数据线后点击下方按钮，浏览器会自动识别芯片并写入对应固件。<br>通用版全系 S3 / C3 / ESP32 通吃；丝印带 R8 的 S3 可在右上角切满血版。</p>
+      <p id="hint">接好 USB 数据线后点击下方按钮，浏览器会自动识别芯片并写入对应固件。<br>通用版全系 S3 / C3 / ESP32 通吃；R8 满血版仅限带 8MB Octal PSRAM 的 S3。</p>
 
-      <esp-web-install-button id="installer" manifest="manifest-universal.json">
-        <button slot="activate" class="primary">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8M4 8h16"/></svg>
-          <span>连接并安装固件</span>
-        </button>
-        <button slot="unsupported" class="primary" disabled>请使用桌面版 Chrome / Edge</button>
-        <button slot="not-allowed" class="primary" disabled>请通过 HTTPS 打开此页面</button>
-      </esp-web-install-button>
+      <div class="btn-group">
+        <esp-web-install-button manifest="manifest-universal.json">
+          <button slot="activate" class="btn-orange">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8M4 8h16"/></svg>
+            <span>安装通用版</span>
+          </button>
+          <button slot="unsupported" class="btn-orange" disabled>请用 Chrome / Edge</button>
+          <button slot="not-allowed" class="btn-orange" disabled>需 HTTPS 访问</button>
+        </esp-web-install-button>
+
+        <esp-web-install-button manifest="manifest-s3-r8.json">
+          <button slot="activate" class="btn-outline">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            <span>S3 R8 满血版</span>
+          </button>
+          <button slot="unsupported" class="btn-outline" disabled>请用 Chrome / Edge</button>
+          <button slot="not-allowed" class="btn-outline" disabled>需 HTTPS 访问</button>
+        </esp-web-install-button>
+      </div>
     </section>
   </main>
 
@@ -124,7 +136,7 @@ footer a:hover{text-decoration:underline;color:#171817}
         <svg viewBox="0 0 24 24"><path d="m18 16 4-4-4-4M6 8l-4 4 4 4m8-12-4 16"/></svg>
         源代码
       </a>
-      <a id="ota-link" download href="firmware/fp2-miot-bridge-esp32s3_generic-ota.bin">
+      <a download href="firmware/fp2-miot-bridge-esp32s3_generic-ota.bin">
         <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
         下载 OTA
       </a>
@@ -134,30 +146,5 @@ footer a:hover{text-decoration:underline;color:#171817}
     免责声明：本固件及页面仅供个人技术学习与智能家居协议互操作研究使用，禁止用于任何商业用途。项目中所涉及的底层协议与组件均基于公开开源项目（ESP-IDF、miot-ble-sdk、ESP Web Tools 等），不包含任何厂商专有固件、私钥或受版权保护的资源。本项目与 Aqara（绿米）、小米（MIoT/米家）、Apple（HomeKit）无任何官方关联或背书；因刷写或使用本固件造成的设备异常或风险由使用者自行承担。
   </p>
 </div>
-
-<script>
-const sel = document.getElementById('variant');
-const btn = document.getElementById('installer');
-const board = document.getElementById('meta-board');
-const cap = document.getElementById('meta-cap');
-const hint = document.getElementById('hint');
-const ota = document.getElementById('ota-link');
-
-sel.onchange = () => {
-  if (sel.value === 'r8') {
-    btn.setAttribute('manifest', 'manifest-s3-r8.json');
-    board.textContent = 'ESP32-S3 N8R8 / N16R8';
-    cap.textContent = '12 FP2 / 64 分区 · 8MB PSRAM';
-    hint.innerHTML = '仅限丝印带 R8（8MB Octal PSRAM）的 ESP32-S3 开发板。<br>不确定芯片版本请切回右上角「通用版 v1.0.0」。';
-    ota.href = 'firmware/fp2-miot-bridge-esp32s3_r8-ota.bin';
-  } else {
-    btn.setAttribute('manifest', 'manifest-universal.json');
-    board.textContent = 'ESP32-S3 · ESP32-C3 · ESP32';
-    cap.textContent = '8 FP2 / 32 分区（C3: 4 / 16）';
-    hint.innerHTML = '接好 USB 数据线后点击下方按钮，浏览器会自动识别芯片并写入对应固件。<br>通用版全系 S3 / C3 / ESP32 通吃；丝印带 R8 的 S3 可在右上角切满血版。';
-    ota.href = 'firmware/fp2-miot-bridge-esp32s3_generic-ota.bin';
-  }
-};
-</script>
 </body>
 </html>
