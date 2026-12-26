@@ -1,0 +1,3 @@
+[submodule "third_party/miot-ble-sdk"]
+	path = third_party/miot-ble-sdk
+	url = https://github.com/haohaozi328-arch/miot-ble-sdk.git

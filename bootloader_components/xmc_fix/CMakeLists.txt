@@ -1,0 +1,6 @@
+if(IDF_TARGET STREQUAL "esp32s3")
+    idf_component_register(SRCS "xmc_fix.c" WHOLE_ARCHIVE)
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=bootloader_flash_xmc_startup")
+else()
+    idf_component_register()
+endif()

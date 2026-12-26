@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FP2 MIoT Bridge · 固件安装</title>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <style>
+    *{box-sizing:border-box;letter-spacing:0}
+    body{margin:0;color:#171817;background:#f9faf8;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+    .wrap{width:min(1040px,90%);margin:auto}
+    header{background:#fff;border-bottom:1px solid #e2e4df}
+    .row,.brand,button,a{display:flex;align-items:center;gap:9px}
+    .row{justify-content:space-between}
+    header .row{height:68px}
+    .brand{font-weight:650;font-size:18px;color:#171817;text-decoration:none}
+    .brand svg{width:24px;height:24px;color:#188459}
+    small,.muted,dt,summary,footer{color:#696d68;font-size:13px}
+    .pill{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:#176245;background:#e5f2ec;padding:4px 11px;border-radius:99px;font-weight:500}
+    .pill:before{content:"";width:7px;height:7px;border-radius:50%;background:#188459}
+    main{display:grid;grid-template-columns:46% 48%;gap:6%;align-items:center;padding:44px 0 36px}
+    figure{margin:0;min-width:0}
+    .art{background:#fff;border:1px solid #e2e4df;border-radius:16px;padding:28px 22px;box-shadow:0 2px 12px rgba(23,24,23,.03)}
+    .art svg{width:100%;height:auto;display:block}
+    figcaption{text-align:center;color:#666c66;font-size:12px;margin-top:14px}
+    section{min-width:0}
+    h1,h2,p,dl{margin:0}
+    h1{font-size:28px;line-height:1.35;font-weight:650}
+    .mono{font-family:Consolas,ui-monospace,monospace;font-variant-numeric:tabular-nums}
+    .ver{font-size:14px;color:#17704d;font-weight:600;background:#e9f4ef;padding:3px 10px;border-radius:6px}
+    ol{display:flex;list-style:none;margin:24px 0 20px;padding:0;align-items:center}
+    li{display:flex;align-items:center;gap:8px;font-size:13px;color:#777b77}
+    li:not(:last-child){flex:1}
+    li:not(:last-child):after{content:"";flex:1;border-top:1px solid #d8dcd7;margin:0 12px 0 6px}
+    li i{font-style:normal;font-size:12px;width:23px;height:23px;line-height:21px;text-align:center;border:1px solid #c9ccc7;border-radius:50%}
+    li.active{font-weight:600;color:#171817}
+    li.active i{background:#171817;color:#fff;border-color:#171817}
+    .variants{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 18px}
+    .vcard{display:block;text-align:left;border:1.5px solid #d9dcd7;border-radius:10px;background:#fff;padding:12px 14px;cursor:pointer;transition:border-color .15s,background .15s}
+    .vcard:hover{border-color:#9ea59d}
+    .vcard.sel{border-color:#171817;background:#f4f7f5}
+    .vcard .vt{display:flex;align-items:center;justify-content:space-between;font-weight:650;font-size:14px;color:#171817}
+    .vcard .vb{font-size:11px;padding:1px 7px;border-radius:99px;background:#188459;color:#fff;font-weight:500}
+    .vcard .vb.pro{background:#334155}
+    .vcard .vd{font-size:12px;color:#626862;margin-top:5px;line-height:1.45}
+    dl{border-block:1px solid #dfe2dc;padding:8px 0}
+    dl .row{padding:6px 0}
+    dd{margin:0;text-align:right;font-size:13.5px;font-weight:500;max-width:68%;overflow-wrap:anywhere}
+    .hint{margin:16px 0 16px;font-size:13px;color:#525952;line-height:1.6}
+    .actions{display:flex;gap:10px;align-items:center}
+    esp-web-install-button{flex:1;display:block}
+    button,a.btn{color:inherit;font:inherit;justify-content:center;cursor:pointer;text-decoration:none;border:1px solid #d9dcd7;border-radius:9px;background:#fff;padding:11px 16px;font-weight:550;width:100%}
+    button.primary{background:#161815;color:#fff;border:1px solid #161815;font-size:15px}
+    button.primary:hover{background:#2d312c}
+    button svg,a svg,summary svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+    details{border-top:1px solid #dfe2dc}
+    summary{display:flex;align-items:center;gap:8px;cursor:pointer;padding:16px 0;list-style:none;font-weight:500;color:#2c302c}
+    summary svg:last-child{margin-left:auto;transition:transform .2s}
+    details[open] summary svg:last-child{transform:rotate(180deg)}
+    .guide{padding:0 0 18px;font-size:13px;color:#4a504a;line-height:1.75}
+    .guide code{background:#ecefe9;padding:1px 6px;border-radius:4px;font-family:Consolas,ui-monospace,monospace;font-size:12.5px;color:#171817}
+    .otagrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;padding:0 0 18px}
+    .otagrid a{border:1px solid #dfe2dc;background:#fff;border-radius:8px;padding:10px 12px;font-size:12.5px;color:#171817;justify-content:space-between;text-decoration:none}
+    .otagrid a:hover{border-color:#171817;background:#f4f7f5}
+    footer{border-top:1px solid #dfe2dc;padding:20px 0 28px}
+    footer a{color:#525952;text-decoration:none}
+    footer a:hover{color:#171817;text-decoration:underline}
+    .links{display:flex;gap:20px}
+    @media(max-width:780px){
+      .wrap{width:min(540px,92%)}
+      header .row{height:58px}
+      main{display:block;padding:22px 0}
+      .art{margin-bottom:22px;padding:18px 14px}
+      .variants{grid-template-columns:1fr}
+      h1{font-size:23px}
+      footer.row{flex-direction:column-reverse;align-items:flex-start;gap:12px}
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap row">
+      <a class="brand" href="./">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/>
+          <circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/>
+          <path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>
+        </svg>
+        FP2 MIoT Bridge
+      </a>
+      <span class="pill">本地局域网 · 实测 42–95 ms</span>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <main>
+      <figure>
+        <div class="art">
+          <svg viewBox="0 0 420 350" xmlns="http://www.w3.org/2000/svg">
+            <rect x="0" y="0" width="420" height="350" fill="#ffffff"/>
+            <!-- Top: Aqara FP2 -->
+            <rect x="115" y="16" width="190" height="62" rx="12" fill="#f7f9f7" stroke="#d5dbd3" stroke-width="1.5"/>
+            <circle cx="145" cy="47" r="14" fill="#e5f2ec"/>
+            <circle cx="145" cy="47" r="5" fill="#188459"/>
+            <text x="170" y="42" font-size="14" font-weight="650" fill="#171817">Aqara FP2 (多台)</text>
+            <text x="170" y="61" font-size="11.5" fill="#696d68">Wi-Fi · HAP-IP 本地推送</text>
+
+            <!-- Arrow down -->
+            <line x1="210" y1="78" x2="210" y2="122" stroke="#188459" stroke-width="2" stroke-dasharray="4 3"/>
+            <polygon points="205,118 215,118 210,126" fill="#188459"/>
+            <text x="220" y="106" font-size="11" fill="#17704d" font-family="Consolas,monospace">EVENT/1.0</text>
+
+            <!-- Center: ESP32 Bridge -->
+            <rect x="75" y="128" width="270" height="86" rx="14" fill="#161815"/>
+            <rect x="93" y="146" width="46" height="46" rx="8" fill="#262b26" stroke="#3c443d"/>
+            <text x="116" y="174" font-size="11" font-weight="700" fill="#7ee0b4" text-anchor="middle" font-family="Consolas,monospace">ESP32</text>
+            <text x="152" y="160" font-size="15" font-weight="650" fill="#ffffff">FP2 MIoT Bridge</text>
+            <text x="152" y="180" font-size="11.5" fill="#b7c0b8">HAP Controller + miot-ble-sdk</text>
+            <text x="152" y="198" font-size="11" fill="#7ee0b4" font-family="Consolas,monospace">Web 配网 · OTA · 独立虚拟 MAC</text>
+
+            <!-- Split Arrows -->
+            <path d="M150 214 L150 236 L105 236 L105 262" fill="none" stroke="#188459" stroke-width="2"/>
+            <polygon points="100,258 110,258 105,266" fill="#188459"/>
+            <path d="M270 214 L270 236 L315 236 L315 262" fill="none" stroke="#171817" stroke-width="2"/>
+            <polygon points="310,258 320,258 315,266" fill="#171817"/>
+
+            <!-- Bottom Left: Mi Home -->
+            <rect x="18" y="268" width="176" height="66" rx="12" fill="#f2f9f5" stroke="#b9dfd0" stroke-width="1.5"/>
+            <text x="34" y="294" font-size="13.5" font-weight="650" fill="#145c3f">原版米家 App / 中枢</text>
+            <text x="34" y="315" font-size="11.5" fill="#47695b">每分区 → 独立米家人在+光照</text>
+
+            <!-- Bottom Right: Home Assistant -->
+            <rect x="226" y="268" width="176" height="66" rx="12" fill="#f7f9f7" stroke="#d5dbd3" stroke-width="1.5"/>
+            <text x="242" y="294" font-size="13.5" font-weight="650" fill="#171817">Home Assistant</text>
+            <text x="242" y="315" font-size="11.5" fill="#696d68">MQTT 自动发现 · 全分区+诊断</text>
+          </svg>
+        </div>
+        <figcaption>无需上位机 · 单块 ESP32 即可把多台 FP2 同时接入原版米家与 Home Assistant</figcaption>
+      </figure>
+
+      <section>
+        <div class="row">
+          <h1>固件安装</h1>
+          <span class="mono ver">v1.0.0</span>
+        </div>
+
+        <ol>
+          <li class="active"><i>1</i>选版本</li>
+          <li class="active"><i>2</i>USB 连接</li>
+          <li><i>3</i>热点配网</li>
+        </ol>
+
+        <div class="variants" role="radiogroup" aria-label="固件版本选择">
+          <div id="card-uni" class="vcard sel" onclick="selectMode('uni')">
+            <div class="vt">
+              <span>通用自动识别版</span>
+              <span class="vb">推荐</span>
+            </div>
+            <div class="vd">自动识别 <b>ESP32-S3（全版本通吃）</b>、<b>ESP32-C3</b>、<b>经典 ESP32</b>，无需区分 Flash 与 PSRAM。</div>
+          </div>
+          <div id="card-r8" class="vcard" onclick="selectMode('r8')">
+            <div class="vt">
+              <span>ESP32-S3 R8 满血版</span>
+              <span class="vb pro">8MB PSRAM</span>
+            </div>
+            <div class="vd">仅限丝印带 <b>R8</b>（N8R8 / N16R8）的 S3 开发板，开启 8MB Octal PSRAM，支持 12 台 FP2 / 64 分区。</div>
+          </div>
+        </div>
+
+        <dl>
+          <div class="row"><dt>适配芯片</dt><dd id="meta-chips">ESP32-S3 (N4/N8/N16/R2/R8) · ESP32-C3 · ESP32</dd></div>
+          <div class="row"><dt>容量上限</dt><dd id="meta-cap" class="mono">S3/ESP32: 8 FP2 / 32 分区 · C3: 4 FP2 / 16 分区</dd></div>
+          <div class="row"><dt>Flash 兼容</dt><dd id="meta-flash">4MB+ DIO 40MHz · 含 XMC 0x207018 补丁</dd></div>
+          <div class="row"><dt>配网热点</dt><dd class="mono">FP2-MIoT-Bridge (192.168.4.1)</dd></div>
+        </dl>
+
+        <p class="hint" id="hint">
+          用 USB 数据线连接开发板后点击下方按钮，浏览器会自动识别芯片型号并写入对应固件。若未弹出串口，请按住板载 <b>BOOT</b> 键再插线。
+        </p>
+
+        <div class="actions">
+          <esp-web-install-button id="installer" manifest="manifest-universal.json">
+            <button slot="activate" class="primary">
+              <svg viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8M4 8h16"/></svg>
+              <span>连接并安装固件</span>
+            </button>
+            <button slot="unsupported" class="primary" disabled>请使用桌面版 Chrome / Edge 浏览器</button>
+            <button slot="not-allowed" class="primary" disabled>请通过 HTTPS 打开此页面</button>
+          </esp-web-install-button>
+        </div>
+      </section>
+    </main>
+
+    <details open>
+      <summary>
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+        刷机后使用步骤（3 分钟完成）
+        <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+      </summary>
+      <div class="guide">
+        1. <b>连接配网热点</b>：刷完重启后，手机或电脑连接开放热点 <code>FP2-MIoT-Bridge</code>，等待自动弹出配置页（或浏览器打开 <code>http://192.168.4.1/</code>）。<br>
+        2. <b>填写 Wi-Fi 与 MQTT</b>：点「扫描周围 Wi-Fi」选 2.4G Wi-Fi 填密码，填好 HA 的 MQTT IP 与端口（默认 <code>1883</code>），点「保存并重启」。<br>
+        3. <b>配对 Aqara FP2</b>：重启后访问 <code>http://fp2-miot-bridge.local/</code>（路由器里主机名同为 <code>fp2-miot-bridge</code>），点「扫描局域网 FP2」，输入机身 8 位 HomeKit 码完成配对（请先确保 FP2 未绑定在苹果“家庭”中）。<br>
+        4. <b>逐分区接入米家</b>：配对后页面会列出所有分区，HA 侧会自动通过 MQTT Discovery 发现全部实体；点任意分区的「米家配对」，打开<b>原版米家 App → + → 添加设备 → 附近设备</b>即可添加独立的小米人体存在传感器（含对应 FP2 光照度）。<br>
+        5. <b>按键重置</b>：长按板载 BOOT 键（S3/ESP32 为 <code>GPIO0</code>，C3 为 <code>GPIO9</code>）<b>5 秒</b>仅重置 Wi-Fi 呼出热点（保留所有 FP2 和米家绑定）；长按 <b>10 秒</b>恢复出厂。
+      </div>
+    </details>
+
+    <details>
+      <summary>
+        <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+        下载网页 OTA 升级包（仅需在设备 Web 页面第 5 栏上传）
+        <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+      </summary>
+      <div class="otagrid">
+        <a download href="firmware/fp2-miot-bridge-esp32s3_generic-ota.bin"><span>ESP32-S3 通用版 OTA</span><span class="mono">.bin</span></a>
+        <a download href="firmware/fp2-miot-bridge-esp32s3_r8-ota.bin"><span>ESP32-S3 R8 满血版 OTA</span><span class="mono">.bin</span></a>
+        <a download href="firmware/fp2-miot-bridge-esp32c3-ota.bin"><span>ESP32-C3 通用版 OTA</span><span class="mono">.bin</span></a>
+        <a download href="firmware/fp2-miot-bridge-esp32-ota.bin"><span>经典 ESP32 通用版 OTA</span><span class="mono">.bin</span></a>
+      </div>
+    </details>
+
+    <footer class="row">
+      <span>桌面版 Chrome / Edge · Web Serial · 基于 ESP-IDF 5.5 + miot-ble-sdk</span>
+      <div class="links">
+        <a href="https://github.com/casatift/fp2-miot-bridge" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24"><path d="m18 16 4-4-4-4M6 8l-4 4 4 4m8-12-4 16"/></svg>
+          GitHub 源码
+        </a>
+        <a href="https://github.com/haohaozi328-arch/miot-ble-sdk" target="_blank" rel="noopener">
+          miot-ble-sdk
+        </a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    function selectMode(mode) {
+      const btn = document.getElementById('installer');
+      document.getElementById('card-uni').classList.toggle('sel', mode === 'uni');
+      document.getElementById('card-r8').classList.toggle('sel', mode === 'r8');
+      if (mode === 'r8') {
+        btn.setAttribute('manifest', 'manifest-s3-r8.json');
+        document.getElementById('meta-chips').textContent = '仅限 ESP32-S3 N8R8 / N16R8（8MB Octal PSRAM）';
+        document.getElementById('meta-cap').textContent = '最多 12 台 FP2 · 最大 64 个分区 · 8MB PSRAM';
+        document.getElementById('meta-flash').textContent = '8MB/16MB DIO 40MHz · 含 XMC 0x207018 补丁';
+        document.getElementById('hint').innerHTML = '⚠️ <b>仅限确认带 8MB Octal PSRAM（丝印 R8）的 ESP32-S3</b>。刷到无 PSRAM 或 R2 开发板将无法开机；不确定请切回「通用自动识别版」。';
+      } else {
+        btn.setAttribute('manifest', 'manifest-universal.json');
+        document.getElementById('meta-chips').textContent = 'ESP32-S3 (N4/N8/N16/R2/R8) · ESP32-C3 · ESP32';
+        document.getElementById('meta-cap').textContent = 'S3/ESP32: 8 FP2 / 32 分区 · C3: 4 FP2 / 16 分区';
+        document.getElementById('meta-flash').textContent = '4MB+ DIO 40MHz · 含 XMC 0x207018 补丁';
+        document.getElementById('hint').innerHTML = '用 USB 数据线连接开发板后点击下方按钮，浏览器会自动识别芯片型号并写入对应固件。若未弹出串口，请按住板载 <b>BOOT</b> 键再插线。';
+      }
+    }
+  </script>
+</body>
+</html>

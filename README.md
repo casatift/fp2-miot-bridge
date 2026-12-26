@@ -1,0 +1,49 @@
+# FP2 MIoT Bridge (ESP32 / ESP32-C3 / ESP32-S3)
+
+单块 ESP32 本地直连多台 **Aqara FP2（HomeKit / HAP-IP）**，将每一个存在检测分区与光照度实时转换为独立的 **原版米家人体存在传感器（`XMOSB01XS` / PID `0x4683`）**，并同步通过 **MQTT Discovery** 自动接入 **Home Assistant**。
+
+👉 **在线一键刷机页面（Chrome / Edge 浏览器免安装驱动）**：
+**https://casatift.github.io/fp2-miot-bridge/**
+
+---
+
+## 核心特性
+
+- **纯单机、全本地、超低延迟**：无需上位机或 HA 中转；实测从 FP2 触发经 ESP32 BLE 广播到小米中枢网关再回传 HA，比直连局域网 MQTT 仅慢 **`42–95 ms`**（ESP32 内部转发仅 `6–15 ms`）。
+- **多台 FP2 + 多分区独立米家存在传感器**：
+  - 每个分区分配独立随机静态 MAC，按需单路 GATT 配对、状态变化时抢占突发加密 MiBeacon v5 广播；
+  - 每个虚拟米家存在传感器自带对应 FP2 的实时光照度（`lux`）；
+  - 删除 FP2 时自动发送标准 HAP `POST /pairings (Remove Pairing)` 正式解绑，无需按机身复位键即可接回苹果“家庭”。
+- **Home Assistant MQTT 自动发现**：
+  - 自动按 FP2 建独立设备（全部分区 `occupancy` + 光照 `illuminance` + LWT 在线状态）；
+  - 自动创建 `FP2 MIoT Bridge` 自身诊断设备（剩余内存 KB、Wi-Fi 信号 RSSI、远程重启按钮）；
+  - Web 页修改 FP2 名称或分区名称会实时同步刷新 HA 实体名。
+- **开箱即用的 Web 管理台**：
+  - 首次开机自动拉起 **Captive Portal 热点 `FP2-MIoT-Bridge`**（`192.168.4.1`，手机连接自动弹出配置页）；
+  - 支持扫描周围 Wi-Fi、mDNS 扫描 FP2 / 手动输入 IP 配对、8 位 HomeKit 码自动补横杠、网页 OTA 双分区升级、实时运行日志窗口；
+  - 长按板载 BOOT 键（S3/ESP32 为 `GPIO0`，C3 为 `GPIO9`）5 秒仅重置 Wi-Fi 呼出热点（保留所有 FP2 和米家绑定），10 秒恢复出厂。
+
+---
+
+## 支持的芯片与固件版本
+
+| 固件版本 | 适配芯片 | 协议 | 容量上限 | 说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| **ESP32-S3 通用版（推荐）** | 所有 ESP32-S3（N4 / N8 / N16 / N8R2 / N8R8 / N16R8） | BLE 5.0 Ext Adv | 8 台 FP2 / 32 分区 | 4MB DIO 40MHz，不开 PSRAM，内置 XMC `0x207018` Flash 补丁，全系通吃 |
+| **ESP32-S3 R8 满血版** | 仅限 N8R8 / N16R8（8MB Octal PSRAM） | BLE 5.0 Ext Adv | 12 台 FP2 / 64 分区 | 开启 8MB Octal PSRAM（8MB+ 可用堆内存） |
+| **ESP32-C3 通用版** | ESP32-C3（4MB+） | BLE 5.0 Ext Adv | 4 台 FP2 / 16 分区 | 10 元级高性价比单房间方案 |
+| **经典 ESP32 通用版** | ESP32-WROOM / DevKitC（4MB+） | BLE 4.2 Legacy Adv | 8 台 FP2 / 32 分区 | 自动切换为 BLE 4.2 动态随机 MAC 广播 |
+
+---
+
+## 本地编译（ESP-IDF 5.5+）
+
+```powershell
+# 一键编译并打包全部 4 份 factory + OTA 固件到 docs/firmware/
+powershell -ExecutionPolicy Bypass -File .\build_release.ps1
+```
+
+## 致谢
+
+- 米家 BLE 设备端协议栈基于开源项目 [haohaozi328-arch/miot-ble-sdk](https://github.com/haohaozi328-arch/miot-ble-sdk)
+- 网页一键刷机基于 [ESP Web Tools](https://esphome.github.io/esp-web-tools/)

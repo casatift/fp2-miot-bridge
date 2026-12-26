@@ -1,0 +1,25 @@
+{
+  "name": "FP2 MIoT Bridge (Universal)",
+  "version": "1.0.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        { "path": "firmware/fp2-miot-bridge-esp32s3_generic-factory.bin", "offset": 0 }
+      ]
+    },
+    {
+      "chipFamily": "ESP32-C3",
+      "parts": [
+        { "path": "firmware/fp2-miot-bridge-esp32c3-factory.bin", "offset": 0 }
+      ]
+    },
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        { "path": "firmware/fp2-miot-bridge-esp32-factory.bin", "offset": 0 }
+      ]
+    }
+  ]
+}

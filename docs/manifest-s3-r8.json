@@ -1,0 +1,13 @@
+{
+  "name": "FP2 MIoT Bridge (ESP32-S3 R8 Octal PSRAM)",
+  "version": "1.0.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        { "path": "firmware/fp2-miot-bridge-esp32s3_r8-factory.bin", "offset": 0 }
+      ]
+    }
+  ]
+}
