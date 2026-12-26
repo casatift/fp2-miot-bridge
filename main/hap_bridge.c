@@ -21,15 +21,18 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "mbedtls/base64.h"
+#include "mbedtls/sha512.h"
 #include "mdns.h"
 #include "nvs.h"
 
 static const char *TAG = "HAP-BR";
 
-#define HAP_BRIDGE_PORT    51827
-#define MAX_HK_CONTROLLERS 6
-#define MAX_HK_CLIENTS     4
-#define DEFAULT_HK_PIN     "111-22-333"
+#define HAP_BRIDGE_PORT     51827
+#define HAP_BRIDGE_SETUP_ID "FP2B"
+#define MAX_HK_CONTROLLERS  6
+#define MAX_HK_CLIENTS      4
+#define DEFAULT_HK_PIN      "111-22-333"
 
 typedef struct {
     bool    used;
@@ -159,11 +162,41 @@ static void remove_ctrl(const char *id)
     }
 }
 
+static void compute_setup_hash(char out[12])
+{
+    char src[32];
+    int slen = snprintf(src, sizeof(src), "%s%s", HAP_BRIDGE_SETUP_ID, s_cfg.hap_id);
+    uint8_t digest[64];
+    mbedtls_sha512((const unsigned char *)src, (size_t)slen, digest, 0);
+    size_t olen = 0;
+    mbedtls_base64_encode((unsigned char *)out, 12, &olen, digest, 4);
+    out[olen] = '\0';
+}
+
+void hap_bridge_get_setup_uri(char *out, size_t cap)
+{
+    uint32_t pin_num = 0;
+    for (const char *p = s_cfg.pin; *p; p++) {
+        if (*p >= '0' && *p <= '9') pin_num = pin_num * 10u + (uint32_t)(*p - '0');
+    }
+    /* HAP-R2 §14.1: Version(3b)=0 | Reserved(4b)=0 | Category(8b)=2(Bridge) | Flags(4b)=2(IP) | Pin(27b) */
+    uint64_t payload = ((uint64_t)2 << 31) | ((uint64_t)2 << 27) | (uint64_t)(pin_num & 0x07FFFFFFu);
+    static const char B36[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    char b36[10];
+    b36[9] = '\0';
+    for (int i = 8; i >= 0; i--) {
+        b36[i] = B36[payload % 36u];
+        payload /= 36u;
+    }
+    snprintf(out, cap, "X-HM://%s%s", b36, HAP_BRIDGE_SETUP_ID);
+}
+
 static void update_mdns(void)
 {
-    char c_str[12], sf_str[4];
+    char c_str[12], sf_str[4], sh_str[12];
     snprintf(c_str, sizeof(c_str), "%lu", (unsigned long)s_cfg.cfg_num);
     snprintf(sf_str, sizeof(sf_str), "%d", hap_bridge_paired_count() == 0 ? 1 : 0);
+    compute_setup_hash(sh_str);
 
     mdns_txt_item_t txt[] = {
         { "c#", c_str },
@@ -174,6 +207,7 @@ static void update_mdns(void)
         { "s#", "1" },
         { "sf", sf_str },
         { "ci", "2" }, /* Bridge */
+        { "sh", sh_str },
     };
     if (!s_mdns_added) {
         if (mdns_service_add("FP2-MIoT-Bridge", "_hap", "_tcp", HAP_BRIDGE_PORT,

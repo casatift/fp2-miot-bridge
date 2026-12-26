@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -16,6 +17,9 @@ void hap_bridge_set_pin(const char *pin, bool only_if_default);
 
 /** Get current 8-digit HomeKit setup code (format "XXX-XX-XXX"). */
 const char *hap_bridge_get_pin(void);
+
+/** Get HomeKit Setup QR payload URI (format "X-HM://<9-char-base36>FP2B"). */
+void hap_bridge_get_setup_uri(char *out, size_t cap);
 
 /** Get Bridge HAP ID (e.g. "C6:C7:BB:7A:1E:5A"). */
 const char *hap_bridge_get_id(void);

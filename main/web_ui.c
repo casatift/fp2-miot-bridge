@@ -19,6 +19,9 @@
 
 static const char *TAG = "WEB-UI";
 
+extern const uint8_t qr_js_start[] asm("_binary_qr_js_start");
+extern const uint8_t qr_js_end[]   asm("_binary_qr_js_end");
+
 static const char INDEX_HTML[] =
 "<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
 "<meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -36,7 +39,11 @@ static const char INDEX_HTML[] =
 "pre#logbox{background:#0f172a;color:#e2e8f0;padding:10px;border-radius:8px;height:220px;overflow:auto;font-size:12px;line-height:1.4;white-space:pre-wrap;margin:6px 0 0}"
 ".prog{height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden;margin-top:6px;display:none}"
 ".prog>div{height:100%;background:#16a34a;width:0%;transition:width .15s}"
-"</style></head><body>"
+".hk-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:16px}"
+".hk-badge{border:2px solid #111;border-radius:12px;padding:8px 10px 6px;background:#fff;text-align:center;flex:0 0 auto}"
+".hk-code{display:flex;align-items:center;justify-content:center;gap:6px;font-family:ui-monospace,Consolas,monospace;font-size:15px;font-weight:700;letter-spacing:1.5px;margin-bottom:4px;color:#111}"
+".hk-qr svg{display:block;margin:0 auto}"
+"</style><script src='/qr.js'></script></head><body>"
 "<h1>Aqara FP2 → 米家人在 &amp; HA MQTT 桥接器 (ESP32-S3)</h1>"
 "<div class='card' id='sys'>加载中...</div>"
 
@@ -69,12 +76,17 @@ static const char INDEX_HTML[] =
 "<div style='font-size:12px;color:#666;margin-bottom:8px'>点「米家配对」后打开原版米家 App → + → 添加设备 → 附近设备即可添加独立小米人体存在传感器（含对应 FP2 光照度）。改名会同步刷新 HA 实体名。</div>"
 "<div class='tbl' id='zoneList'></div></div>"
 
-"<div class='card'><h2>5. 桥接回苹果 HomeKit（可选）</h2>"
-"<div style='font-size:12px;color:#666;margin-bottom:8px'>iPhone 打开「家庭」App → + → 添加配件 → 更多选项 → 选 <b>FP2-MIoT-Bridge</b> → 手动输入下方 8 位配对码（默认自动沿用第 1 台 FP2 的原配对码）。</div>"
+"<div class='card'><h2>5. 桥接回苹果 HomeKit（扫码直接添加）</h2>"
+"<div style='font-size:12px;color:#666;margin-bottom:10px'>iPhone 打开「家庭」App → 右上角 + → 添加配件 → 直接扫描下方二维码即可（默认沿用第 1 台 FP2 的原配对码）。</div>"
+"<div class='hk-wrap'>"
+"<div class='hk-badge'><div class='hk-code'><span>🏠</span><span id='hkCode'>--- -- ---</span></div><div class='hk-qr' id='hkQr'></div></div>"
+"<div style='flex:1;min-width:220px'>"
 "<div class='row' id='hkBar'>加载中...</div>"
 "<div class='row'><input id='hkPin' placeholder='XXX-XX-XXX' style='width:120px'>"
 "<button onclick='setHkPin()'>修改配对码</button>"
-"<button class='warn' onclick='resetHk()'>重置 HomeKit 配对</button></div></div>"
+"<button class='warn' onclick='resetHk()'>重置 HomeKit 配对</button></div>"
+"<div style='font-size:12px;color:#666;margin-top:4px'>所有已接入的 FP2 会自动作为独立设备出现在苹果家庭中，后续新增或删除 FP2 也会自动同步。</div>"
+"</div></div></div>"
 
 "<div class='card'><h2>6. 网页 OTA 固件升级</h2>"
 "<div class='row'><input type='file' id='otaFile' accept='.bin'>"
@@ -89,12 +101,15 @@ static const char INDEX_HTML[] =
 "</div><pre id='logbox'>加载日志中...</pre></div>"
 
 "<script>"
-"let logPaused=false,otaRunning=false;"
+"let logPaused=false,otaRunning=false,lastQrUri='';"
+"function renderHkQr(uri,pin){if(!uri||uri===lastQrUri)return;lastQrUri=uri;hkCode.textContent=pin;"
+"try{if(typeof qrcode==='function'){let q=qrcode(0,'M');q.addData(uri);q.make();hkQr.innerHTML=q.createSvgTag(4,2);}}catch(e){}}"
 "async function api(u,o){let r=await fetch(u,o);return r.json();}"
 "async function load(){if(otaRunning)return;try{let d=await api('/api/status');"
 "sys.innerHTML=`MQTT: <span class='tag ${d.mqtt_ok?'on':'off'}'>${d.mqtt_ok?'已连接':'未连接'}</span> &nbsp; Wi-Fi: <b>${d.rssi} dBm</b> &nbsp; 剩余内存: <b>${(d.free_heap/1024).toFixed(1)} KB</b> &nbsp; 固件分区: <b>${d.ota_part}</b> &nbsp; 米家配对中: <b>${d.pair_zone>=0?('Zone #'+d.pair_zone):'无'}</b> ${d.pair_zone>=0?\"<button class='warn' onclick='stopPair()'>停止配对</button>\":''} <button class='sec' onclick='rebootDev()'>重启设备</button>`;"
 "if(!window._inited){window._inited=1;ssid.value=d.net.wifi_ssid;mhost.value=d.net.mqtt_host;mport.value=d.net.mqtt_port||1883;muser.value=d.net.mqtt_user;mpref.value=d.net.mqtt_prefix;hkPin.value=d.hk.pin;}"
-"hkBar.innerHTML=`HomeKit 状态: <span class='tag ${d.hk.paired>0?'on':'off'}'>${d.hk.paired>0?('已配对 '+d.hk.paired+' 台苹果设备'):'待配对'}</span> &nbsp; 当前配对码: <b style='font-size:15px;letter-spacing:1px'>${d.hk.pin}</b> &nbsp; ID: <code>${d.hk.id}</code>`;"
+"hkBar.innerHTML=`HomeKit 状态: <span class='tag ${d.hk.paired>0?'on':'off'}'>${d.hk.paired>0?('已配对 '+d.hk.paired+' 台苹果设备'):'待配对'}</span> &nbsp; ID: <code>${d.hk.id}</code>`;"
+"renderHkQr(d.hk.setup_uri,d.hk.pin);"
 "let fh='<table><tr><th>#</th><th>名称</th><th>IP:端口</th><th>HAP ID</th><th>状态</th><th>光照</th><th>操作</th></tr>';"
 "d.fp2.forEach(f=>{fh+=`<tr><td>${f.idx}</td><td><b>${f.name}</b></td><td>${f.ip}:${f.port}</td><td>${f.hap_id}</td>"
 "<td><span class='tag ${f.connected?'on':'off'}'>${f.connected?'在线':'重连中'}</span> ${f.last_err||''}</td>"
@@ -187,6 +202,15 @@ static esp_err_t h_index(httpd_req_t *req)
     return httpd_resp_send(req, INDEX_HTML, HTTPD_RESP_USE_STRLEN);
 }
 
+static esp_err_t h_qr_js(httpd_req_t *req)
+{
+    httpd_resp_set_type(req, "application/javascript; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "public, max-age=86400");
+    size_t len = (size_t)(qr_js_end - qr_js_start);
+    if (len > 0 && qr_js_start[len - 1] == '\0') len--;
+    return httpd_resp_send(req, (const char *)qr_js_start, (ssize_t)len);
+}
+
 static esp_err_t h_captive_404(httpd_req_t *req, httpd_err_code_t err)
 {
     (void)err;
@@ -222,6 +246,9 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddStringToObject(hk, "pin", hap_bridge_get_pin());
     cJSON_AddStringToObject(hk, "id", hap_bridge_get_id());
     cJSON_AddNumberToObject(hk, "paired", hap_bridge_paired_count());
+    char setup_uri[32];
+    hap_bridge_get_setup_uri(setup_uri, sizeof(setup_uri));
+    cJSON_AddStringToObject(hk, "setup_uri", setup_uri);
 
     cJSON *fp2_arr = cJSON_AddArrayToObject(root, "fp2");
     for (int i = 0; i < MAX_FP2_DEVICES; i++) {
@@ -634,6 +661,7 @@ void web_ui_init(void)
 
     static const httpd_uri_t uris[] = {
         { .uri = "/",                .method = HTTP_GET,  .handler = h_index },
+        { .uri = "/qr.js",           .method = HTTP_GET,  .handler = h_qr_js },
         { .uri = "/favicon.ico",     .method = HTTP_GET,  .handler = h_favicon },
         { .uri = "/api/status",      .method = HTTP_GET,  .handler = h_status },
         { .uri = "/api/wifi_scan",   .method = HTTP_GET,  .handler = h_wifi_scan },
