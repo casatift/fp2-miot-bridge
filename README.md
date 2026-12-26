@@ -47,3 +47,7 @@ powershell -ExecutionPolicy Bypass -File .\build_release.ps1
 
 - 米家 BLE 设备端协议栈基于开源项目 [haohaozi328-arch/miot-ble-sdk](https://github.com/haohaozi328-arch/miot-ble-sdk)
 - 网页一键刷机基于 [ESP Web Tools](https://esphome.github.io/esp-web-tools/)
+
+## 免责声明
+
+本固件与源码仅供个人技术学习及智能家居协议互操作性研究使用，禁止用于任何商业用途。项目所有依赖库均来自公开开源项目，不包含任何厂商专有固件、私钥或受版权保护的资源。本项目与 Aqara（绿米）、小米（MIoT/米家）、Apple（HomeKit）无任何官方关联或背书，因自行刷写或使用产生的任何风险与损失由使用者自行承担。

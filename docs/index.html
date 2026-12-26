@@ -43,9 +43,10 @@ button.primary{width:100%;border:1px solid #161815;border-radius:8px;background:
 button.primary:hover:enabled{background:#30352f}
 button.primary:disabled{opacity:.5;cursor:default}
 button svg,a svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
-footer{border-top:1px solid #dfe2dc;padding:20px 0 28px}
+footer{border-top:1px solid #dfe2dc;padding:20px 0 14px}
 footer a:hover{text-decoration:underline;color:#171817}
 .links{display:flex;gap:21px}
+.disclaimer{padding:0 0 28px;font-size:12px;line-height:1.65;color:#8a8f89}
 @media(max-width:760px){
   .wrap{width:min(500px,90%)}
   header .row{height:57px}
@@ -129,6 +130,9 @@ footer a:hover{text-decoration:underline;color:#171817}
       </a>
     </div>
   </footer>
+  <p class="disclaimer">
+    免责声明：本固件及页面仅供个人技术学习与智能家居协议互操作研究使用，禁止用于任何商业用途。项目中所涉及的底层协议与组件均基于公开开源项目（ESP-IDF、miot-ble-sdk、ESP Web Tools 等），不包含任何厂商专有固件、私钥或受版权保护的资源。本项目与 Aqara（绿米）、小米（MIoT/米家）、Apple（HomeKit）无任何官方关联或背书；因刷写或使用本固件造成的设备异常或风险由使用者自行承担。
+  </p>
 </div>
 
 <script>
