@@ -1,6 +1,6 @@
 # FP2 MIoT Bridge (ESP32 / ESP32-C3 / ESP32-S3)
 
-单块 ESP32 本地直连多台 **Aqara FP2（HomeKit / HAP-IP）**，将每一个存在检测分区与光照度实时转换为独立的 **原版米家人体存在传感器（`XMOSB01XS` / PID `0x4683`）**，并同步通过 **MQTT Discovery** 自动接入 **Home Assistant**。
+单块 ESP32 本地直连多台 **Aqara FP2（HomeKit / HAP-IP）**，将每一个存在检测分区与光照度实时转换为独立的 **原版米家人体存在传感器（`XMOSB01XS` / PID `0x4683`）**，同时内置 **苹果 HomeKit 桥接器（扫码重新接回苹果「家庭」）**，并同步通过 **MQTT Discovery** 自动接入 **Home Assistant**。
 
 👉 **在线一键刷机页面（Chrome / Edge 浏览器免安装驱动）**：
 **https://casatift.github.io/fp2-miot-bridge/**
@@ -14,14 +14,19 @@
   - 每个分区分配独立随机静态 MAC，按需单路 GATT 配对、状态变化时抢占突发加密 MiBeacon v5 广播；
   - 每个虚拟米家存在传感器自带对应 FP2 的实时光照度（`lux`）；
   - 删除 FP2 时自动发送标准 HAP `POST /pairings (Remove Pairing)` 正式解绑，无需按机身复位键即可接回苹果“家庭”。
+- **内置苹果 HomeKit 桥接器（一机三用，不丢苹果生态）**：
+  - 内置标准 HAP-IP Bridge（`TCP:51827`），将接入的全部 FP2 及其存在分区、光照度原样重新桥接回苹果「家庭」App；
+  - Web 页直接生成标准离线 HomeKit 配对二维码（`X-HM://` + mDNS `sh` Setup Hash），iPhone 家庭 App 扫码直连；默认自动沿用第 1 台 FP2 的 8 位配对码，也支持自定义修改与一键重置；
+  - 后续在桥接器中新增、改名或删除 FP2 时自动递增 `c#`，苹果「家庭」内自动同步增删设备，无需重复配对。
 - **Home Assistant MQTT 自动发现**：
   - 自动按 FP2 建独立设备（全部分区 `occupancy` + 光照 `illuminance` + LWT 在线状态）；
   - 自动创建 `FP2 MIoT Bridge` 自身诊断设备（剩余内存 KB、Wi-Fi 信号 RSSI、远程重启按钮）；
-  - Web 页修改 FP2 名称或分区名称会实时同步刷新 HA 实体名。
-- **开箱即用的 Web 管理台**：
+  - Web 页修改 FP2 名称或分区名称会实时同步刷新 HA 实体名与 HomeKit 名称。
+- **极简黑白灰 Web 控制台**：
+  - 采用无阴影细边框极简布局，4 标签页分组（**分区与米家 / HomeKit / 网络 / 设备**），手机端自动切换为底部导航栏；
   - 首次开机自动拉起 **Captive Portal 热点 `FP2-MIoT-Bridge`**（`192.168.4.1`，手机连接自动弹出配置页）；
-  - 支持扫描周围 Wi-Fi、mDNS 扫描 FP2 / 手动输入 IP 配对、8 位 HomeKit 码自动补横杠、网页 OTA 双分区升级、实时运行日志窗口；
-  - 长按板载 BOOT 键（S3/ESP32 为 `GPIO0`，C3 为 `GPIO9`）5 秒仅重置 Wi-Fi 呼出热点（保留所有 FP2 和米家绑定），10 秒恢复出厂。
+  - 支持扫描周围 Wi-Fi、mDNS 扫描 FP2 / 手动输入 IP 配对、8 位 HomeKit 码自动补横杠、已绑定分区「重新配对」二次确认防误触、网页 OTA 双分区升级与实时日志；
+  - 长按板载 BOOT 键（S3/ESP32 为 `GPIO0`，C3 为 `GPIO9`）5 秒仅重置 Wi-Fi 呼出热点（保留所有 FP2、米家与 HomeKit 绑定），10 秒恢复出厂。
 
 ---
 
@@ -46,6 +51,7 @@ powershell -ExecutionPolicy Bypass -File .\build_release.ps1
 ## 致谢
 
 - 米家 BLE 设备端协议栈基于开源项目 [haohaozi328-arch/miot-ble-sdk](https://github.com/haohaozi328-arch/miot-ble-sdk)
+- 离线二维码渲染基于 [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator)（MIT）
 - 网页一键刷机基于 [ESP Web Tools](https://esphome.github.io/esp-web-tools/)
 
 ## 免责声明
