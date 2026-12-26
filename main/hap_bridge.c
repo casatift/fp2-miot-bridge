@@ -921,11 +921,13 @@ void hap_bridge_init(void)
 {
     load_hk_cfg();
     s_ev_q = xQueueCreate(32, sizeof(hk_ev_t));
+    BaseType_t ok;
 #if CONFIG_FREERTOS_UNICORE
-    xTaskCreate(hap_bridge_task, "hap_br", 10240, NULL, 4, NULL);
+    ok = xTaskCreate(hap_bridge_task, "hap_br", 8192, NULL, 4, NULL);
 #else
-    xTaskCreatePinnedToCore(hap_bridge_task, "hap_br", 10240, NULL, 4, NULL, 1);
+    ok = xTaskCreatePinnedToCore(hap_bridge_task, "hap_br", 8192, NULL, 4, NULL, 1);
 #endif
+    if (ok != pdPASS) ESP_LOGE(TAG, "Failed to create hap_br task!");
 }
 
 void hap_bridge_notify_zone(int zone_idx, uint8_t occupied)

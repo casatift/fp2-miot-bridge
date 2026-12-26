@@ -35,7 +35,7 @@ typedef struct {
     size_t        ev_len;
 } fp2_conn_t;
 
-static fp2_conn_t           s_conns[MAX_FP2_DEVICES];
+static fp2_conn_t          *s_conns;
 static hap_ctrl_callbacks_t s_cbs;
 static volatile bool        s_drop_req[MAX_FP2_DEVICES];
 static volatile bool        s_unpair_req[MAX_FP2_DEVICES];
@@ -422,7 +422,7 @@ int hap_controller_pair(const char *ip, uint16_t port,
         memcpy(d->acc_pk, acc_pk, 32);
         d->last_err[0] = '\0';
         app_config_save_fp2(idx);
-        s_conns[idx].next_retry_ms = 0;
+        if (s_conns) s_conns[idx].next_retry_ms = 0;
         ret = idx;
     }
     app_config_unlock();
@@ -815,6 +815,8 @@ static bool send_hap_remove_pairing(int fp2_idx, hap_session_t *sess)
 static void hap_ctrl_task(void *param)
 {
     (void)param;
+    s_conns = calloc(MAX_FP2_DEVICES, sizeof(fp2_conn_t));
+    if (!s_conns) { ESP_LOGE(TAG, "OOM s_conns"); vTaskDelete(NULL); return; }
     for (int i = 0; i < MAX_FP2_DEVICES; i++) s_conns[i].sock = -1;
 
     for (;;) {
@@ -995,9 +997,11 @@ void hap_controller_init(const hap_ctrl_callbacks_t *cbs)
     mdns_init();
     mdns_hostname_set("fp2-miot-bridge");
     mdns_instance_name_set("FP2 MIoT Bridge");
+    BaseType_t ok;
 #if CONFIG_FREERTOS_UNICORE
-    xTaskCreate(hap_ctrl_task, "hap_ctrl", 10240, NULL, 4, NULL);
+    ok = xTaskCreate(hap_ctrl_task, "hap_ctrl", 8192, NULL, 4, NULL);
 #else
-    xTaskCreatePinnedToCore(hap_ctrl_task, "hap_ctrl", 10240, NULL, 4, NULL, 1);
+    ok = xTaskCreatePinnedToCore(hap_ctrl_task, "hap_ctrl", 8192, NULL, 4, NULL, 1);
 #endif
+    if (ok != pdPASS) ESP_LOGE(TAG, "Failed to create hap_ctrl task!");
 }

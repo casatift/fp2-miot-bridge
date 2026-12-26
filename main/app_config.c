@@ -73,12 +73,12 @@ static void generate_zone_mac_air(int zone_idx, uint8_t mac_air[6])
 
 void app_config_lock(void)
 {
-    if (s_mtx) xSemaphoreTake(s_mtx, portMAX_DELAY);
+    if (s_mtx) xSemaphoreTakeRecursive(s_mtx, portMAX_DELAY);
 }
 
 void app_config_unlock(void)
 {
-    if (s_mtx) xSemaphoreGive(s_mtx);
+    if (s_mtx) xSemaphoreGiveRecursive(s_mtx);
 }
 
 void app_config_init(void)
