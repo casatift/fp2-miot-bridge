@@ -49,6 +49,25 @@ int hap_srp_compute(hap_srp_client_t *srp,
                     const uint8_t *salt, size_t salt_len,
                     const uint8_t *pub_B, size_t pub_B_len);
 
+/** SRP-6a (3072-bit RFC 5054, SHA-512, g=5) server computation for HAP Bridge Accessory. */
+typedef struct {
+    uint8_t salt[16];
+    uint8_t priv_b[32];
+    uint8_t pub_B[384];
+    uint8_t verifier[384];
+    uint8_t K[64];
+    uint8_t M2[64];
+} hap_srp_server_t;
+
+/** Generate salt, verifier v, and server public key B for M2. */
+int hap_srp_server_start(hap_srp_server_t *srp, const char *username, const char *password);
+
+/** Verify client public key A and proof M1, producing session key K and server proof M2.
+ *  Returns 0 on valid M1, -1 on mismatch/error. */
+int hap_srp_server_verify(hap_srp_server_t *srp, const char *username,
+                          const uint8_t *pub_A, size_t pub_A_len,
+                          const uint8_t client_M1[64]);
+
 /** Encrypted HAP-IP TCP session stream (1024-byte max chunks + 2B len + 16B tag). */
 typedef struct {
     int      sock;

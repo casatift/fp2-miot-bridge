@@ -1,4 +1,5 @@
 #include "hap_controller.h"
+#include "hap_bridge.h"
 #include "app_config.h"
 #include "ed25519_compact.h"
 #include "hap_crypto.h"
@@ -427,6 +428,7 @@ int hap_controller_pair(const char *ip, uint16_t port,
     app_config_unlock();
 
     if (ret < 0) FAIL_PAIR("Max FP2 slots reached");
+    hap_bridge_set_pin(pin_fmt, true); /* Reuse FP2's original 8-digit HomeKit PIN for Bridge */
     ESP_LOGI(TAG, "Successfully paired FP2[%d] (%s, id=%s)", ret, ip, (const char *)acc_id);
 
 cleanup:
@@ -844,6 +846,7 @@ static void hap_ctrl_task(void *param)
                 app_config_lock();
                 app_config_delete_fp2(i);
                 app_config_unlock();
+                hap_bridge_refresh_config();
                 s_unpair_res[i] = remote_ok ? 1 : -1;
                 continue;
             }
@@ -959,6 +962,8 @@ int hap_controller_scan(hap_discovered_t *out, int max_out)
                 item->unpaired = (atoi(r->txt[i].value) & 1) != 0;
             }
         }
+        /* Skip our own built-in HomeKit Bridge mDNS entry */
+        if (strcasecmp(item->hap_id, hap_bridge_get_id()) == 0) continue;
         count++;
     }
     mdns_query_results_free(results);

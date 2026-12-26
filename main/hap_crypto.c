@@ -276,6 +276,162 @@ cleanup:
     return rc;
 }
 
+int hap_srp_server_start(hap_srp_server_t *srp, const char *username, const char *password)
+{
+    int rc = -1;
+    mbedtls_mpi N, g, k, x, v, b, B, kv, gb;
+    mbedtls_mpi_init(&N); mbedtls_mpi_init(&g); mbedtls_mpi_init(&k);
+    mbedtls_mpi_init(&x); mbedtls_mpi_init(&v); mbedtls_mpi_init(&b);
+    mbedtls_mpi_init(&B); mbedtls_mpi_init(&kv); mbedtls_mpi_init(&gb);
+
+    uint8_t *N_bin = malloc(384);
+    uint8_t *g_pad = calloc(1, 384);
+    if (!N_bin || !g_pad) goto cleanup;
+
+    if (mbedtls_mpi_read_string(&N, 16, SRP_N_HEX) != 0) goto cleanup;
+    if (mbedtls_mpi_lset(&g, 5) != 0) goto cleanup;
+    if (mbedtls_mpi_write_binary(&N, N_bin, 384) != 0) goto cleanup;
+    g_pad[383] = 5;
+
+    esp_fill_random(srp->salt, sizeof(srp->salt));
+    esp_fill_random(srp->priv_b, sizeof(srp->priv_b));
+
+    /* k = H(N | PAD(g)) */
+    uint8_t k_hash[64];
+    mbedtls_sha512_context sha;
+    mbedtls_sha512_init(&sha);
+    mbedtls_sha512_starts(&sha, 0);
+    mbedtls_sha512_update(&sha, N_bin, 384);
+    mbedtls_sha512_update(&sha, g_pad, 384);
+    mbedtls_sha512_finish(&sha, k_hash);
+    if (mbedtls_mpi_read_binary(&k, k_hash, 64) != 0) { mbedtls_sha512_free(&sha); goto cleanup; }
+
+    /* x = H(salt | H(username ":" password)) */
+    uint8_t inner_h[64], x_hash[64];
+    mbedtls_sha512_starts(&sha, 0);
+    mbedtls_sha512_update(&sha, (const uint8_t *)username, strlen(username));
+    mbedtls_sha512_update(&sha, (const uint8_t *)":", 1);
+    mbedtls_sha512_update(&sha, (const uint8_t *)password, strlen(password));
+    mbedtls_sha512_finish(&sha, inner_h);
+
+    mbedtls_sha512_starts(&sha, 0);
+    mbedtls_sha512_update(&sha, srp->salt, sizeof(srp->salt));
+    mbedtls_sha512_update(&sha, inner_h, 64);
+    mbedtls_sha512_finish(&sha, x_hash);
+    mbedtls_sha512_free(&sha);
+
+    if (mbedtls_mpi_read_binary(&x, x_hash, 64) != 0) goto cleanup;
+    if (mbedtls_mpi_exp_mod(&v, &g, &x, &N, NULL) != 0) goto cleanup;
+    if (mbedtls_mpi_write_binary(&v, srp->verifier, 384) != 0) goto cleanup;
+
+    /* B = (k*v + g^b) mod N */
+    if (mbedtls_mpi_read_binary(&b, srp->priv_b, sizeof(srp->priv_b)) != 0) goto cleanup;
+    if (mbedtls_mpi_exp_mod(&gb, &g, &b, &N, NULL) != 0) goto cleanup;
+    if (mbedtls_mpi_mul_mpi(&kv, &k, &v) != 0) goto cleanup;
+    if (mbedtls_mpi_add_mpi(&B, &kv, &gb) != 0) goto cleanup;
+    if (mbedtls_mpi_mod_mpi(&B, &B, &N) != 0) goto cleanup;
+    if (mbedtls_mpi_write_binary(&B, srp->pub_B, 384) != 0) goto cleanup;
+
+    rc = 0;
+
+cleanup:
+    free(N_bin); free(g_pad);
+    mbedtls_mpi_free(&N); mbedtls_mpi_free(&g); mbedtls_mpi_free(&k);
+    mbedtls_mpi_free(&x); mbedtls_mpi_free(&v); mbedtls_mpi_free(&b);
+    mbedtls_mpi_free(&B); mbedtls_mpi_free(&kv); mbedtls_mpi_free(&gb);
+    return rc;
+}
+
+int hap_srp_server_verify(hap_srp_server_t *srp, const char *username,
+                          const uint8_t *pub_A, size_t pub_A_len,
+                          const uint8_t client_M1[64])
+{
+    int rc = -1;
+    mbedtls_mpi N, A, b, v, u, S, vu, Avu;
+    mbedtls_mpi_init(&N); mbedtls_mpi_init(&A); mbedtls_mpi_init(&b);
+    mbedtls_mpi_init(&v); mbedtls_mpi_init(&u); mbedtls_mpi_init(&S);
+    mbedtls_mpi_init(&vu); mbedtls_mpi_init(&Avu);
+
+    uint8_t *N_bin = malloc(384);
+    uint8_t *A_pad = calloc(1, 384);
+    uint8_t *S_bin = malloc(384);
+    if (!N_bin || !A_pad || !S_bin) goto cleanup;
+
+    if (mbedtls_mpi_read_string(&N, 16, SRP_N_HEX) != 0) goto cleanup;
+    if (mbedtls_mpi_write_binary(&N, N_bin, 384) != 0) goto cleanup;
+
+    if (mbedtls_mpi_read_binary(&A, pub_A, pub_A_len) != 0) goto cleanup;
+    if (mbedtls_mpi_mod_mpi(&vu, &A, &N) != 0 || mbedtls_mpi_cmp_int(&vu, 0) == 0) goto cleanup;
+    if (mbedtls_mpi_write_binary(&A, A_pad, 384) != 0) goto cleanup;
+
+    /* u = H(PAD(A) | PAD(B)) */
+    uint8_t u_hash[64];
+    mbedtls_sha512_context sha;
+    mbedtls_sha512_init(&sha);
+    mbedtls_sha512_starts(&sha, 0);
+    mbedtls_sha512_update(&sha, A_pad, 384);
+    mbedtls_sha512_update(&sha, srp->pub_B, 384);
+    mbedtls_sha512_finish(&sha, u_hash);
+    if (mbedtls_mpi_read_binary(&u, u_hash, 64) != 0) { mbedtls_sha512_free(&sha); goto cleanup; }
+
+    /* S = (A * v^u)^b mod N */
+    if (mbedtls_mpi_read_binary(&v, srp->verifier, 384) != 0) { mbedtls_sha512_free(&sha); goto cleanup; }
+    if (mbedtls_mpi_read_binary(&b, srp->priv_b, sizeof(srp->priv_b)) != 0) { mbedtls_sha512_free(&sha); goto cleanup; }
+    if (mbedtls_mpi_exp_mod(&vu, &v, &u, &N, NULL) != 0) { mbedtls_sha512_free(&sha); goto cleanup; }
+    if (mbedtls_mpi_mul_mpi(&Avu, &A, &vu) != 0) { mbedtls_sha512_free(&sha); goto cleanup; }
+    if (mbedtls_mpi_mod_mpi(&Avu, &Avu, &N) != 0) { mbedtls_sha512_free(&sha); goto cleanup; }
+    if (mbedtls_mpi_exp_mod(&S, &Avu, &b, &N, NULL) != 0) { mbedtls_sha512_free(&sha); goto cleanup; }
+    if (mbedtls_mpi_write_binary(&S, S_bin, 384) != 0) { mbedtls_sha512_free(&sha); goto cleanup; }
+
+    /* K = H(S) */
+    size_t S_len = 0;
+    const uint8_t *S_ptr = strip_zeros(S_bin, 384, &S_len);
+    mbedtls_sha512(S_ptr, S_len, srp->K, 0);
+
+    /* Expected M1 = H((H(N)^H(g)) | H(I) | salt | A | B | K) */
+    uint8_t hN[64], hG[64], hXor[64], hI[64], exp_M1[64];
+    uint8_t g_byte = 5;
+    mbedtls_sha512(N_bin, 384, hN, 0);
+    mbedtls_sha512(&g_byte, 1, hG, 0);
+    for (int i = 0; i < 64; i++) hXor[i] = hN[i] ^ hG[i];
+    mbedtls_sha512((const uint8_t *)username, strlen(username), hI, 0);
+
+    size_t A_len = 0, B_len = 0;
+    const uint8_t *A_ptr = strip_zeros(A_pad, 384, &A_len);
+    const uint8_t *B_ptr = strip_zeros(srp->pub_B, 384, &B_len);
+
+    mbedtls_sha512_starts(&sha, 0);
+    mbedtls_sha512_update(&sha, hXor, 64);
+    mbedtls_sha512_update(&sha, hI, 64);
+    mbedtls_sha512_update(&sha, srp->salt, sizeof(srp->salt));
+    mbedtls_sha512_update(&sha, A_ptr, A_len);
+    mbedtls_sha512_update(&sha, B_ptr, B_len);
+    mbedtls_sha512_update(&sha, srp->K, 64);
+    mbedtls_sha512_finish(&sha, exp_M1);
+
+    if (memcmp(exp_M1, client_M1, 64) != 0) {
+        mbedtls_sha512_free(&sha);
+        goto cleanup;
+    }
+
+    /* M2 = H(A | M1 | K) */
+    mbedtls_sha512_starts(&sha, 0);
+    mbedtls_sha512_update(&sha, A_ptr, A_len);
+    mbedtls_sha512_update(&sha, client_M1, 64);
+    mbedtls_sha512_update(&sha, srp->K, 64);
+    mbedtls_sha512_finish(&sha, srp->M2);
+    mbedtls_sha512_free(&sha);
+
+    rc = 0;
+
+cleanup:
+    free(N_bin); free(A_pad); free(S_bin);
+    mbedtls_mpi_free(&N); mbedtls_mpi_free(&A); mbedtls_mpi_free(&b);
+    mbedtls_mpi_free(&v); mbedtls_mpi_free(&u); mbedtls_mpi_free(&S);
+    mbedtls_mpi_free(&vu); mbedtls_mpi_free(&Avu);
+    return rc;
+}
+
 static int send_all(int sock, const uint8_t *buf, size_t len)
 {
     size_t sent = 0;

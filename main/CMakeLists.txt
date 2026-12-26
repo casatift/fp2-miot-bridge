@@ -9,6 +9,7 @@ idf_component_register(
          "hap_tlv8.c"
          "hap_crypto.c"
          "hap_controller.c"
+         "hap_bridge.c"
          "miot_gatt.c"
          "miot_multi_occ.c"
          "mqtt_ha.c"

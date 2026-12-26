@@ -13,6 +13,7 @@
 
 #include "app_config.h"
 #include "captive_dns.h"
+#include "hap_bridge.h"
 #include "hap_controller.h"
 #include "log_ring.h"
 #include "miot_multi_occ.h"
@@ -155,6 +156,7 @@ static void on_fp2_ready(int fp2_idx)
 {
     ESP_LOGI(TAG, "FP2[%d] online & synced", fp2_idx);
     mqtt_ha_publish_fp2_discovery(fp2_idx);
+    hap_bridge_refresh_config();
     for (int i = 0; i < MAX_ZONES; i++) {
         zone_slot_t *z = app_config_zone(i);
         if (z && z->used && z->fp2_idx == fp2_idx) {
@@ -172,11 +174,13 @@ static void on_zone_occupancy(int zone_idx, uint8_t occupied)
 {
     miot_multi_occ_notify_state(zone_idx, occupied);
     mqtt_ha_publish_zone_state(zone_idx, occupied);
+    hap_bridge_notify_zone(zone_idx, occupied);
 }
 
 static void on_fp2_lux(int fp2_idx, float lux)
 {
     mqtt_ha_publish_fp2_lux(fp2_idx, lux);
+    hap_bridge_notify_lux(fp2_idx, lux);
 
     /* Throttle MIoT BLE lux bursts to avoid saturating airtime on minor jitter */
     float prev = s_last_miot_lux[fp2_idx];
@@ -215,6 +219,7 @@ void app_main(void)
         .on_fp2_lux          = on_fp2_lux,
     };
     hap_controller_init(&cbs);
+    hap_bridge_init();
 
-    ESP_LOGI(TAG, "=== FP2 -> MIoT Presence & HA MQTT Bridge Ready ===");
+    ESP_LOGI(TAG, "=== FP2 -> MIoT Presence & HomeKit & HA MQTT Bridge Ready ===");
 }
