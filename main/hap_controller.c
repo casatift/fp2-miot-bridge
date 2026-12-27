@@ -7,6 +7,7 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <math.h>
 #include <netdb.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -681,12 +682,14 @@ static void process_hap_event_json(int fp2_idx, const char *json_str)
 
         if (d && aid == d->lux_aid && iid == d->lux_iid && cJSON_IsNumber(val_j)) {
             float lux = (float)val_j->valuedouble;
-            d->lux = lux;
-            for (int i = 0; i < MAX_ZONES; i++) {
-                zone_slot_t *z = app_config_zone(i);
-                if (z && z->used && z->fp2_idx == fp2_idx) z->lux = lux;
+            if (fabsf(d->lux - lux) >= 0.5f) {
+                d->lux = lux;
+                for (int i = 0; i < MAX_ZONES; i++) {
+                    zone_slot_t *z = app_config_zone(i);
+                    if (z && z->used && z->fp2_idx == fp2_idx) z->lux = lux;
+                }
+                if (s_cbs.on_fp2_lux) s_cbs.on_fp2_lux(fp2_idx, lux);
             }
-            if (s_cbs.on_fp2_lux) s_cbs.on_fp2_lux(fp2_idx, lux);
         } else {
             int zi = app_config_find_zone((uint8_t)fp2_idx, aid, iid);
             if (zi >= 0) {
@@ -694,11 +697,13 @@ static void process_hap_event_json(int fp2_idx, const char *json_str)
                 if (cJSON_IsNumber(val_j)) occ = val_j->valueint ? 1 : 0;
                 else if (cJSON_IsBool(val_j)) occ = cJSON_IsTrue(val_j) ? 1 : 0;
                 zone_slot_t *z = app_config_zone(zi);
-                z->occupied = occ;
-                z->last_change_ms = now_ms();
-                ESP_LOGI(TAG, "FP2[%d] Zone[%d](%s) -> %s",
-                         fp2_idx, zi, z->name, occ ? "OCCUPIED" : "CLEAR");
-                if (s_cbs.on_zone_occupancy) s_cbs.on_zone_occupancy(zi, occ);
+                if (z->occupied != occ) {
+                    z->occupied = occ;
+                    z->last_change_ms = now_ms();
+                    ESP_LOGI(TAG, "FP2[%d] Zone[%d](%s) -> %s",
+                             fp2_idx, zi, z->name, occ ? "OCCUPIED" : "CLEAR");
+                    if (s_cbs.on_zone_occupancy) s_cbs.on_zone_occupancy(zi, occ);
+                }
             }
         }
     }

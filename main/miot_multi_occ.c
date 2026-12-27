@@ -43,7 +43,6 @@ static const char *TAG = "MIOT-OCC";
 #define PAIR_TIMEOUT_MS      120000
 #define BURST_COUNT          4
 #define BURST_GAP_MS         60
-#define ROTATE_GAP_MS        600
 
 typedef struct {
     int      zone_idx;
@@ -318,7 +317,7 @@ static void send_zone_beacon(int zone_idx, uint16_t obj_id, uint8_t u8_val, floa
     }
 
     z->miot_fcnt++;
-    if ((z->miot_fcnt % 16) == 0) {
+    if ((z->miot_fcnt % BURST_COUNT) == 0) {
         app_config_save_zone_fcnt(zone_idx);
     }
 
@@ -362,6 +361,14 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg)
                 s_pair_zone = -1;
                 stop_ext_inst(ADV_INST_PAIR);
                 miot_multi_occ_notify_state(done_z, z->occupied);
+                miot_multi_occ_notify_lux(done_z, z->lux);
+                burst_item_t bat = {
+                    .zone_idx = done_z,
+                    .obj_id   = OCC_OBJ_BATTERY,
+                    .u8_val   = 100,
+                    .ts_ms    = now_ms(),
+                };
+                if (s_burst_q) xQueueSend(s_burst_q, &bat, 0);
             } else {
                 start_pairing_adv(true);
             }
@@ -398,9 +405,6 @@ static void host_task(void *param)
 static void occ_scheduler_task(void *param)
 {
     (void)param;
-    int rot_zone = 0;
-    int rot_field = 0; /* 0=state, 1=lux, 2=battery */
-    uint32_t last_rot = 0;
     int logged_in = 0;
 
     for (;;) {
@@ -431,9 +435,9 @@ static void occ_scheduler_task(void *param)
             continue;
         }
 
-        /* Normal operation: block on burst queue so state changes wake up in <1ms */
+        /* Pure event-driven reporting: block on burst queue (<1ms wakeup), no periodic heartbeat */
         burst_item_t ev;
-        if (xQueueReceive(s_burst_q, &ev, pdMS_TO_TICKS(30)) == pdTRUE) {
+        if (xQueueReceive(s_burst_q, &ev, pdMS_TO_TICKS(100)) == pdTRUE) {
             for (int r = 0; r < BURST_COUNT && s_pair_zone < 0; r++) {
                 send_zone_beacon(ev.zone_idx, ev.obj_id, ev.u8_val, ev.f32_val, true, 3);
                 if (r == 0 && ev.obj_id == OCC_OBJ_STATE) {
@@ -441,26 +445,6 @@ static void occ_scheduler_task(void *param)
                              ev.zone_idx, ev.u8_val, (unsigned long)(now_ms() - ev.ts_ms));
                 }
                 if (r + 1 < BURST_COUNT) vTaskDelay(pdMS_TO_TICKS(BURST_GAP_MS));
-            }
-            continue;
-        }
-
-        /* Background round-robin heartbeat across all bound zones */
-        t = now_ms();
-        if (t - last_rot >= ROTATE_GAP_MS) {
-            last_rot = t;
-            for (int tries = 0; tries < MAX_ZONES; tries++) {
-                int zi = rot_zone;
-                rot_zone = (rot_zone + 1) % MAX_ZONES;
-                if (rot_zone == 0) rot_field = (rot_field + 1) % 3;
-
-                zone_slot_t *z = app_config_zone(zi);
-                if (z && z->used && z->miot_enabled && z->miot_bound) {
-                    uint16_t obj = (rot_field == 0) ? OCC_OBJ_STATE :
-                                   (rot_field == 1) ? OCC_OBJ_ILLUM : OCC_OBJ_BATTERY;
-                    send_zone_beacon(zi, obj, z->occupied, z->lux, false, 2);
-                    break;
-                }
             }
         }
     }

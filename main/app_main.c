@@ -157,10 +157,13 @@ static void on_fp2_ready(int fp2_idx)
     ESP_LOGI(TAG, "FP2[%d] online & synced", fp2_idx);
     mqtt_ha_publish_fp2_discovery(fp2_idx);
     hap_bridge_refresh_config();
+    fp2_device_t *d = app_config_fp2(fp2_idx);
+    if (d) s_last_miot_lux[fp2_idx] = d->lux;
     for (int i = 0; i < MAX_ZONES; i++) {
         zone_slot_t *z = app_config_zone(i);
         if (z && z->used && z->fp2_idx == fp2_idx) {
             miot_multi_occ_notify_state(i, z->occupied);
+            miot_multi_occ_notify_lux(i, z->lux);
         }
     }
 }
@@ -182,9 +185,8 @@ static void on_fp2_lux(int fp2_idx, float lux)
     mqtt_ha_publish_fp2_lux(fp2_idx, lux);
     hap_bridge_notify_lux(fp2_idx, lux);
 
-    /* Throttle MIoT BLE lux bursts to avoid saturating airtime on minor jitter */
     float prev = s_last_miot_lux[fp2_idx];
-    if (fabsf(lux - prev) >= 5.0f || (prev > 0.1f && fabsf(lux - prev) / prev >= 0.2f)) {
+    if (fabsf(lux - prev) >= 0.5f) {
         s_last_miot_lux[fp2_idx] = lux;
         for (int i = 0; i < MAX_ZONES; i++) {
             zone_slot_t *z = app_config_zone(i);
