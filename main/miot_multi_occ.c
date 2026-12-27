@@ -29,12 +29,14 @@ void miot_port_esp32_crypto_init(void);
 
 static const char *TAG = "MIOT-OCC";
 
-/* Xiaomi Human Presence Sensor (XMOSB01XS / xiaomi.sensor_occupy.03) */
-#define OCC_PID              0x4683
-#define OCC_NAME             "OCCS01"
-#define OCC_OBJ_STATE        0x484E   /* 2.p.1078 u8: 0=clear, 1=occupied */
-#define OCC_OBJ_ILLUM        0x4805   /* 2.p.1005 f32: lux */
-#define OCC_OBJ_BATTERY      0x100A   /* standard u8: % */
+/* Linptech Human Presence Sensor ES3 Battery (linp.sensor_occupy.es2) */
+#define OCC_PID                 0x50FB
+#define OCC_NAME                "ES3BB"
+#define OCC_OBJ_STATE           0x484E   /* 2.p.1078 u8: 0=clear, 1=occupied */
+#define OCC_OBJ_ILLUM           0x4805   /* 2.p.1005 f32: lux */
+#define OCC_OBJ_NO_ONE_DUR      0x484F   /* 2.p.1079 u8: 0..255 min */
+#define OCC_OBJ_HAS_SOMEONE_DUR 0x4850   /* 2.p.1080 u8: 0..255 min */
+#define OCC_OBJ_BATTERY         0x100A   /* standard u8: % */
 
 /* BLE 5.0 Extended Advertising instances (with legacy_pdu = 1) */
 #define ADV_INST_PAIR        0        /* Connectable pairing / hello */
@@ -57,6 +59,8 @@ static bool          s_ble_ready;
 static int           s_pair_zone = -1;
 static uint32_t      s_pair_deadline_ms;
 static bool          s_pair_was_bound;
+static uint32_t      s_state_since_ms[MAX_ZONES];
+static uint8_t       s_dur_stage[MAX_ZONES];
 
 static miot_auth_t   s_auth;
 static miot_device_t s_dev;
@@ -313,7 +317,7 @@ static void send_zone_beacon(int zone_idx, uint16_t obj_id, uint8_t u8_val, floa
     } else if (obj_id == OCC_OBJ_BATTERY) {
         n = miot_beacon_obj_u8(objs, OCC_OBJ_BATTERY, 100);
     } else {
-        n = miot_beacon_obj_u8(objs, OCC_OBJ_STATE, u8_val);
+        n = miot_beacon_obj_u8(objs, obj_id, u8_val);
     }
 
     z->miot_fcnt++;
@@ -437,14 +441,44 @@ static void occ_scheduler_task(void *param)
 
         /* Pure event-driven reporting: block on burst queue (<1ms wakeup), no periodic heartbeat */
         burst_item_t ev;
-        if (xQueueReceive(s_burst_q, &ev, pdMS_TO_TICKS(100)) == pdTRUE) {
+        if (xQueueReceive(s_burst_q, &ev, pdMS_TO_TICKS(250)) == pdTRUE) {
             for (int r = 0; r < BURST_COUNT && s_pair_zone < 0; r++) {
                 send_zone_beacon(ev.zone_idx, ev.obj_id, ev.u8_val, ev.f32_val, true, 3);
-                if (r == 0 && ev.obj_id == OCC_OBJ_STATE) {
-                    ESP_LOGI(TAG, "Zone[%d] BLE burst state=%u sent in %lu ms",
-                             ev.zone_idx, ev.u8_val, (unsigned long)(now_ms() - ev.ts_ms));
+                if (r == 0) {
+                    if (ev.obj_id == OCC_OBJ_STATE) {
+                        ESP_LOGI(TAG, "Zone[%d] BLE burst state=%u sent in %lu ms",
+                                 ev.zone_idx, ev.u8_val, (unsigned long)(now_ms() - ev.ts_ms));
+                    } else if (ev.obj_id == OCC_OBJ_HAS_SOMEONE_DUR || ev.obj_id == OCC_OBJ_NO_ONE_DUR) {
+                        ESP_LOGI(TAG, "Zone[%d] BLE burst %s=%u min",
+                                 ev.zone_idx,
+                                 ev.obj_id == OCC_OBJ_HAS_SOMEONE_DUR ? "has-someone-dur" : "no-one-dur",
+                                 ev.u8_val);
+                    }
                 }
                 if (r + 1 < BURST_COUNT) vTaskDelay(pdMS_TO_TICKS(BURST_GAP_MS));
+            }
+            continue;
+        }
+
+        /* Duration counter matching Linptech ES3 (0..255 min, step 1 min):
+         * occupied: 1..255 min (#1080 / 0x4850)
+         * clear:    1..255 min (#1079 / 0x484F) */
+        t = now_ms();
+        for (int i = 0; i < MAX_ZONES; i++) {
+            zone_slot_t *z = app_config_zone(i);
+            if (!z || !z->used || !z->miot_enabled || !z->miot_bound || s_state_since_ms[i] == 0) continue;
+            if (s_dur_stage[i] >= 255) continue;
+            uint32_t elapsed_min = (t - s_state_since_ms[i]) / 60000u;
+            if (elapsed_min > 255u) elapsed_min = 255u;
+            if (elapsed_min > s_dur_stage[i]) {
+                s_dur_stage[i] = (uint8_t)elapsed_min;
+                burst_item_t dev_ev = {
+                    .zone_idx = i,
+                    .obj_id   = z->occupied ? OCC_OBJ_HAS_SOMEONE_DUR : OCC_OBJ_NO_ONE_DUR,
+                    .u8_val   = s_dur_stage[i],
+                    .ts_ms    = t,
+                };
+                xQueueSend(s_burst_q, &dev_ev, 0);
             }
         }
     }
@@ -546,7 +580,11 @@ void miot_multi_occ_notify_state(int zone_idx, uint8_t occupied)
 {
     if (!s_burst_q || zone_idx < 0 || zone_idx >= MAX_ZONES) return;
     zone_slot_t *z = app_config_zone(zone_idx);
-    if (!z || !z->used || !z->miot_enabled || !z->miot_bound) return;
+    if (!z || !z->used) return;
+    s_state_since_ms[zone_idx] = now_ms();
+    if (s_state_since_ms[zone_idx] == 0) s_state_since_ms[zone_idx] = 1;
+    s_dur_stage[zone_idx] = 0;
+    if (!z->miot_enabled || !z->miot_bound) return;
     burst_item_t ev = {
         .zone_idx = zone_idx,
         .obj_id   = OCC_OBJ_STATE,
