@@ -14,6 +14,8 @@
 #include <string.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "cJSON.h"
@@ -698,9 +700,14 @@ static void process_hap_event_json(int fp2_idx, const char *json_str)
                 else if (cJSON_IsBool(val_j)) occ = cJSON_IsTrue(val_j) ? 1 : 0;
                 zone_slot_t *z = app_config_zone(zi);
                 if (z->occupied != occ) {
+                    struct timeval tv;
+                    gettimeofday(&tv, NULL);
+                    struct tm tm_now;
+                    localtime_r(&tv.tv_sec, &tm_now);
                     z->occupied = occ;
                     z->last_change_ms = now_ms();
-                    ESP_LOGI(TAG, "FP2[%d] Zone[%d](%s) -> %s",
+                    ESP_LOGI(TAG, "[%02d:%02d:%02d.%03ld] FP2[%d] Zone[%d](%s) -> %s",
+                             tm_now.tm_hour, tm_now.tm_min, tm_now.tm_sec, (long)(tv.tv_usec / 1000),
                              fp2_idx, zi, z->name, occ ? "OCCUPIED" : "CLEAR");
                     if (s_cbs.on_zone_occupancy) s_cbs.on_zone_occupancy(zi, occ);
                 }
@@ -1000,8 +1007,9 @@ void hap_controller_init(const hap_ctrl_callbacks_t *cbs)
 {
     if (cbs) s_cbs = *cbs;
     mdns_init();
-    mdns_hostname_set("fp2-miot-bridge");
+    mdns_hostname_set("fp2");
     mdns_instance_name_set("FP2 MIoT Bridge");
+    mdns_service_add("FP2 Bridge Web", "_http", "_tcp", 80, NULL, 0);
     BaseType_t ok;
 #if CONFIG_FREERTOS_UNICORE
     ok = xTaskCreate(hap_ctrl_task, "hap_ctrl", 16384, NULL, 4, NULL);

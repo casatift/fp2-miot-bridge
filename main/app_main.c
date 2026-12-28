@@ -1,11 +1,14 @@
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "driver/gpio.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_sntp.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -210,6 +213,17 @@ void app_main(void)
     app_config_init();
     xTaskCreate(boot_btn_task, "boot_btn", 3072, NULL, 3, NULL);
     start_wifi();
+
+    /* Local SNTP sync (CST-8) for millisecond wall-clock latency measurement */
+    setenv("TZ", "CST-8", 1);
+    tzset();
+    esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
+    esp_sntp_set_sync_mode(SNTP_SYNC_MODE_IMMED);
+    esp_sntp_setservername(0, "ntp.aliyun.com");
+    esp_sntp_setservername(1, "ntp.tencent.com");
+    esp_sntp_setservername(2, "pool.ntp.org");
+    esp_sntp_init();
+
     web_ui_init();
     miot_multi_occ_init();
     mqtt_ha_init();
