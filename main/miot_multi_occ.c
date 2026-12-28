@@ -39,12 +39,14 @@ static const char *TAG = "MIOT-OCC";
 #define OCC_OBJ_BATTERY         0x100A   /* standard u8: % */
 
 /* BLE 5.0 Extended Advertising instances (with legacy_pdu = 1) */
-#define ADV_INST_PAIR        0        /* Connectable pairing / hello */
+#define ADV_INST_PAIR        0        /* Connectable pairing / sync slot 0 */
 #define ADV_INST_BEACON      1        /* Non-connectable encrypted MiBeacon v5 */
+#define ADV_INST_SYNC2       2        /* Connectable background auto-sync slot 1 */
 
 #define PAIR_TIMEOUT_MS      120000
 #define BURST_COUNT          4
 #define BURST_GAP_MS         60
+#define AUTO_SYNC_ROT_MS     2000
 
 typedef struct {
     int      zone_idx;
@@ -57,10 +59,89 @@ typedef struct {
 static QueueHandle_t s_burst_q;
 static bool          s_ble_ready;
 static int           s_pair_zone = -1;
+static bool          s_sync_mode;
+static int           s_auto_zone = -1; /* zone matched automatically via BLE_GAP_EVENT_CONNECT */
 static uint32_t      s_pair_deadline_ms;
 static bool          s_pair_was_bound;
 static uint32_t      s_state_since_ms[MAX_ZONES];
 static uint8_t       s_dur_stage[MAX_ZONES];
+
+static int active_gatt_zone(void)
+{
+    return (s_pair_zone >= 0) ? s_pair_zone : s_auto_zone;
+}
+
+/* ES3 GATT Spec backing state (S3/S6 settings for Mi Home App sync) */
+static uint8_t  v_es3_state    = 0;
+static uint8_t  v_es3_no_dur   = 0;
+static uint8_t  v_es3_has_dur  = 0;
+static uint8_t  v_es3_led      = 1;
+static uint8_t  v_es3_batt     = 100;
+static uint32_t v_es3_ts       = 0;
+static uint32_t v_es3_det_reg  = 0x00FF;
+static uint32_t v_es3_cmd      = 0;
+static uint16_t v_es3_keep_t   = 15;
+static uint8_t  v_es3_sens     = 2;
+static uint8_t  v_es3_mode     = 2;
+static uint16_t v_es3_no_set   = 2;
+static uint16_t v_es3_has_set  = 2;
+static uint8_t  v_es3_act_way  = 0;
+static uint32_t v_es3_int_reg  = 0x00FF;
+static uint8_t  v_es3_rst_rad  = 0;
+static uint8_t  v_es3_est_ok   = 1;
+static uint8_t  v_es3_perf     = 1;
+
+static void es3_on_prop_set(const miot_prop_t *p)
+{
+    int zi = active_gatt_zone();
+    if (p->siid == 6 && p->piid == 13) {
+        ESP_LOGI(TAG, "Zone[%d] Mi Home SET 6.13 no-one-time-set=%u min", zi, (unsigned)v_es3_no_set);
+    } else if (p->siid == 6 && p->piid == 14) {
+        ESP_LOGI(TAG, "Zone[%d] Mi Home SET 6.14 has-someone-time-set=%u min", zi, (unsigned)v_es3_has_set);
+    } else {
+        ESP_LOGI(TAG, "Zone[%d] Mi Home SET %u.%u (%s)", zi, p->siid, p->piid, p->name ? p->name : "");
+    }
+}
+
+static miot_prop_t s_es3_props[] = {
+    { 2, 1078, MIOT_TYPE_U8,   MIOT_PROP_R,  1, &v_es3_state,   0, 255,   NULL,            "occupancy" },
+    { 2, 1079, MIOT_TYPE_U8,   MIOT_PROP_R,  1, &v_es3_no_dur,  0, 255,   NULL,            "no-one-dur" },
+    { 2, 1080, MIOT_TYPE_U8,   MIOT_PROP_R,  1, &v_es3_has_dur, 0, 255,   NULL,            "has-one-dur" },
+    { 3, 1,    MIOT_TYPE_BOOL, MIOT_PROP_RW, 1, &v_es3_led,     0, 1,     es3_on_prop_set, "led" },
+    { 4, 1003, MIOT_TYPE_U8,   MIOT_PROP_R,  1, &v_es3_batt,    0, 100,   NULL,            "battery" },
+    { 6, 1,    MIOT_TYPE_U32,  MIOT_PROP_RW, 4, &v_es3_ts,      0, 0,     es3_on_prop_set, "timestamp" },
+    { 6, 7,    MIOT_TYPE_U32,  MIOT_PROP_RW, 4, &v_es3_det_reg, 0, 0,     es3_on_prop_set, "detect-region" },
+    { 6, 9,    MIOT_TYPE_U32,  MIOT_PROP_RW, 4, &v_es3_cmd,     0, 0,     es3_on_prop_set, "cmd" },
+    { 6, 10,   MIOT_TYPE_U16,  MIOT_PROP_RW, 2, &v_es3_keep_t,  0, 65535, es3_on_prop_set, "keep-presence-time" },
+    { 6, 11,   MIOT_TYPE_U8,   MIOT_PROP_RW, 1, &v_es3_sens,    0, 255,   es3_on_prop_set, "sensitivity" },
+    { 6, 12,   MIOT_TYPE_U8,   MIOT_PROP_RW, 1, &v_es3_mode,    0, 255,   es3_on_prop_set, "detect-mode" },
+    { 6, 13,   MIOT_TYPE_U16,  MIOT_PROP_RW, 2, &v_es3_no_set,  0, 65535, es3_on_prop_set, "no-one-time-set" },
+    { 6, 14,   MIOT_TYPE_U16,  MIOT_PROP_RW, 2, &v_es3_has_set, 0, 65535, es3_on_prop_set, "has-someone-time-set" },
+    { 6, 15,   MIOT_TYPE_U8,   MIOT_PROP_RW, 1, &v_es3_act_way, 0, 255,   es3_on_prop_set, "activate-conn" },
+    { 6, 16,   MIOT_TYPE_U32,  MIOT_PROP_RW, 4, &v_es3_int_reg, 0, 0,     es3_on_prop_set, "interest-region" },
+    { 6, 19,   MIOT_TYPE_U8,   MIOT_PROP_RW, 1, &v_es3_rst_rad, 0, 255,   es3_on_prop_set, "restart-radar" },
+    { 6, 20,   MIOT_TYPE_U8,   MIOT_PROP_R,  1, &v_es3_est_ok,  0, 255,   NULL,            "estmate-ok" },
+    { 6, 21,   MIOT_TYPE_U8,   MIOT_PROP_RW, 1, &v_es3_perf,    0, 255,   es3_on_prop_set, "radar-perf" },
+};
+
+static bool es3_on_get(void *user, uint8_t siid, uint16_t piid, miot_spec_value_t *out)
+{
+    (void)user;
+    if (siid == 2 && piid == 1005) {
+        zone_slot_t *z = app_config_zone(active_gatt_zone());
+        out->type = MIOT_TYPE_FLOAT;
+        out->val.f = z ? z->lux : 50.0f;
+        return true;
+    }
+    return false;
+}
+
+static bool es3_on_set(void *user, uint8_t siid, uint16_t piid, const miot_spec_value_t *val)
+{
+    (void)user; (void)val;
+    ESP_LOGI(TAG, "Zone[%d] Mi Home SET (fallback ok) %u.%u", active_gatt_zone(), siid, piid);
+    return true;
+}
 
 static miot_auth_t   s_auth;
 static miot_device_t s_dev;
@@ -93,21 +174,23 @@ static void port_log(void *user, int level, const char *tag, const char *fmt, ..
 static void id_save(void *user, const miot_auth_identity_t *id)
 {
     (void)user;
-    if (s_pair_zone < 0 || s_pair_zone >= MAX_ZONES) return;
-    zone_slot_t *z = app_config_zone(s_pair_zone);
+    int zi = active_gatt_zone();
+    if (zi < 0 || zi >= MAX_ZONES) return;
+    zone_slot_t *z = app_config_zone(zi);
     if (!z || !z->used) return;
     z->miot_id    = *id;
     z->miot_bound = true;
-    app_config_save_zone(s_pair_zone);
+    app_config_save_zone(zi);
     ESP_LOGI(TAG, "Zone[%d] (%s) bound to Mi Home! did=%02X%02X%02X%02X",
-             s_pair_zone, z->name, id->did[0], id->did[1], id->did[2], id->did[3]);
+             zi, z->name, id->did[0], id->did[1], id->did[2], id->did[3]);
 }
 
 static bool id_load(void *user, miot_auth_identity_t *id)
 {
     (void)user;
-    if (s_pair_zone < 0 || s_pair_zone >= MAX_ZONES) return false;
-    zone_slot_t *z = app_config_zone(s_pair_zone);
+    int zi = active_gatt_zone();
+    if (zi < 0 || zi >= MAX_ZONES) return false;
+    zone_slot_t *z = app_config_zone(zi);
     if (!z || !z->used || !z->miot_bound) return false;
     *id = z->miot_id;
     return true;
@@ -289,13 +372,27 @@ static void start_pairing_adv(bool connectable)
     memcpy(cfg.mac_air, z->miot_mac_air, 6);
 
     uint8_t frame[32];
-    int fl = miot_beacon_frame_hello(&cfg, z->miot_fcnt, 2, frame, sizeof(frame));
-    if (fl < 0) return;
-    frame[1] = 0x2A; /* v2 | registered=0 | authMode=2 | solicited=1 */
+    int fl;
+    bool bound_flag = false;
+
+    if (s_sync_mode && z->miot_bound) {
+        memcpy(cfg.beacon_key, z->miot_id.bind_key, 16);
+        uint8_t objs[8];
+        size_t n = miot_beacon_obj_u8(objs, OCC_OBJ_STATE, z->occupied);
+        z->miot_fcnt++;
+        fl = miot_beacon_frame_v5_nomac(&cfg, z->miot_fcnt, objs, n, frame, sizeof(frame));
+        if (fl < 0) return;
+        frame[1] = 0x5B; /* v5 | auth=2 | registered=1 | wake/connectable */
+        bound_flag = true;
+    } else {
+        fl = miot_beacon_frame_hello(&cfg, z->miot_fcnt, 2, frame, sizeof(frame));
+        if (fl < 0) return;
+        frame[1] = 0x2A; /* v2 | registered=0 | authMode=2 | solicited=1 */
+    }
 
     uint8_t inst = connectable ? ADV_INST_PAIR : ADV_INST_BEACON;
     start_ext_adv(inst, z->miot_mac_air, connectable, 160, 240,
-                  frame, (uint8_t)fl, false, (uint8_t)z->miot_fcnt, 0);
+                  frame, (uint8_t)fl, bound_flag, (uint8_t)z->miot_fcnt, 0);
 }
 
 static void send_zone_beacon(int zone_idx, uint16_t obj_id, uint8_t u8_val, float f32_val,
@@ -336,12 +433,71 @@ static void send_zone_beacon(int zone_idx, uint16_t obj_id, uint8_t u8_val, floa
                   frame, (uint8_t)fl, true, (uint8_t)z->miot_fcnt, max_events);
 }
 
+static void start_auto_sync_slot(uint8_t inst, int zone_idx)
+{
+    zone_slot_t *z = app_config_zone(zone_idx);
+    if (!z || !z->used || !z->miot_bound) return;
+
+    /* Minimal bound connectable MiBeacon v5 header (MAC included, NO telemetry object)
+     * so Mi Home App can discover & connect automatically without spamming Hub logs. */
+    uint8_t frame[11];
+    frame[0] = 0x10; /* MAC include, no encrypt, no object */
+    frame[1] = 0x5B; /* v5 | auth=2 | registered=1 | solicited/connectable=1 */
+    frame[2] = (uint8_t)(OCC_PID & 0xFF);
+    frame[3] = (uint8_t)(OCC_PID >> 8);
+    frame[4] = (uint8_t)(z->miot_fcnt & 0xFF);
+    memcpy(frame + 5, z->miot_mac_air, 6);
+
+    start_ext_adv(inst, z->miot_mac_air, true, 240, 320,
+                  frame, sizeof(frame), true, (uint8_t)(z->miot_fcnt & 0xFF), 0);
+}
+
+static int find_bound_zone_by_mac(const uint8_t mac_air[6])
+{
+    for (int i = 0; i < MAX_ZONES; i++) {
+        zone_slot_t *z = app_config_zone(i);
+        if (!z || !z->used || !z->miot_bound) continue;
+        uint8_t m[6];
+        memcpy(m, z->miot_mac_air, 6);
+        m[5] |= 0xC0;
+        if (memcmp(m, mac_air, 6) == 0) return i;
+    }
+    return -1;
+}
+
 static int gap_event_cb(struct ble_gap_event *event, void *arg)
 {
     (void)arg;
     switch (event->type) {
     case BLE_GAP_EVENT_CONNECT:
         if (event->connect.status == 0) {
+            if (s_pair_zone < 0) {
+                struct ble_gap_conn_desc desc;
+                if (ble_gap_conn_find(event->connect.conn_handle, &desc) == 0) {
+                    int zi = find_bound_zone_by_mac(desc.our_id_addr.val);
+                    if (zi >= 0) {
+                        zone_slot_t *z = app_config_zone(zi);
+                        s_auto_zone = zi;
+                        v_es3_state   = z->occupied;
+                        v_es3_no_dur  = z->occupied ? 0 : s_dur_stage[zi];
+                        v_es3_has_dur = z->occupied ? s_dur_stage[zi] : 0;
+                        miot_auth_port_t ap;
+                        memset(&ap, 0, sizeof(ap));
+                        ap.notify_0010 = miot_gatt_notify_auth_0010;
+                        ap.notify_0019 = miot_gatt_notify_auth_0019;
+                        ap.save        = id_save;
+                        ap.load        = id_load;
+                        ap.random      = port_random;
+                        miot_auth_init(&s_auth, &ap);
+                        miot_device_session_reset(&s_dev);
+                        ESP_LOGI(TAG, "Auto GATT sync connected -> Zone[%d] (%s)", zi, z->name);
+                    }
+                }
+                stop_ext_inst(ADV_INST_PAIR);
+#if CONFIG_BT_NIMBLE_EXT_ADV
+                stop_ext_inst(ADV_INST_SYNC2);
+#endif
+            }
             miot_gatt_on_connect(event->connect.conn_handle, BLE_ATT_MTU_DFLT);
             /* Keep non-connectable pairing beacon alive during GATT auth (-28 fix) */
             if (s_pair_zone >= 0) {
@@ -357,9 +513,13 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg)
         miot_auth_on_disconnect(&s_auth);
         miot_device_session_reset(&s_dev);
         stop_ext_inst(ADV_INST_BEACON);
+        if (s_auto_zone >= 0) {
+            ESP_LOGI(TAG, "Auto GATT sync finished for Zone[%d]", s_auto_zone);
+            s_auto_zone = -1;
+        }
         if (s_pair_zone >= 0) {
             zone_slot_t *z = app_config_zone(s_pair_zone);
-            if (z && z->miot_bound) {
+            if (!s_sync_mode && z && z->miot_bound) {
                 ESP_LOGI(TAG, "Zone[%d] pairing completed, exiting pairing mode", s_pair_zone);
                 int done_z = s_pair_zone;
                 s_pair_zone = -1;
@@ -381,6 +541,10 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg)
 
     case BLE_GAP_EVENT_MTU:
         miot_gatt_on_mtu(event->mtu.value);
+        return 0;
+
+    case BLE_GAP_EVENT_SUBSCRIBE:
+        miot_gatt_on_subscribe(event->subscribe.attr_handle, event->subscribe.cur_notify);
         return 0;
 
     default:
@@ -410,6 +574,8 @@ static void occ_scheduler_task(void *param)
 {
     (void)param;
     int logged_in = 0;
+    int auto_rot_idx = 0;
+    uint32_t last_auto_rot = 0;
 
     for (;;) {
         uint32_t t = now_ms();
@@ -419,7 +585,7 @@ static void occ_scheduler_task(void *param)
             continue;
         }
 
-        if (s_pair_zone >= 0) {
+        if (s_pair_zone >= 0 || s_auto_zone >= 0) {
             miot_auth_poll(&s_auth, t);
             if (s_auth.logged_in && !logged_in) {
                 logged_in = 1;
@@ -427,17 +593,20 @@ static void occ_scheduler_task(void *param)
             }
             if (!s_auth.logged_in) logged_in = 0;
 
-            if (s_auth.bound && !s_pair_was_bound) {
-                s_pair_was_bound = true;
-                ESP_LOGI(TAG, "Zone[%d] auth bound flag set", s_pair_zone);
+            if (s_pair_zone >= 0) {
+                if (s_auth.bound && !s_pair_was_bound) {
+                    s_pair_was_bound = true;
+                    ESP_LOGI(TAG, "Zone[%d] auth bound flag set", s_pair_zone);
+                }
+                if (!miot_gatt_is_connected() && (int32_t)(t - s_pair_deadline_ms) > 0) {
+                    ESP_LOGW(TAG, "Zone[%d] pairing timeout", s_pair_zone);
+                    miot_multi_occ_stop_pairing();
+                }
             }
-            if (!miot_gatt_is_connected() && (int32_t)(t - s_pair_deadline_ms) > 0) {
-                ESP_LOGW(TAG, "Zone[%d] pairing timeout", s_pair_zone);
-                miot_multi_occ_stop_pairing();
-            }
-            vTaskDelay(pdMS_TO_TICKS(40));
+            vTaskDelay(pdMS_TO_TICKS(25));
             continue;
         }
+        logged_in = 0;
 
         /* Pure event-driven reporting: block on burst queue (<1ms wakeup), no periodic heartbeat */
         burst_item_t ev;
@@ -481,6 +650,43 @@ static void occ_scheduler_task(void *param)
                 xQueueSend(s_burst_q, &dev_ev, 0);
             }
         }
+
+#if CONFIG_BT_NIMBLE_EXT_ADV
+        /* Background auto-connectable rotation (2 slots every 2s across all bound zones) */
+        if (!miot_gatt_is_connected() && (t - last_auto_rot >= AUTO_SYNC_ROT_MS)) {
+            last_auto_rot = t;
+            int bound_list[MAX_ZONES];
+            int bn = 0;
+            for (int i = 0; i < MAX_ZONES; i++) {
+                zone_slot_t *z = app_config_zone(i);
+                if (z && z->used && z->miot_enabled && z->miot_bound) {
+                    bound_list[bn++] = i;
+                }
+            }
+            if (bn == 0) {
+                stop_ext_inst(ADV_INST_PAIR);
+                stop_ext_inst(ADV_INST_SYNC2);
+            } else if (bn == 1) {
+                if (!ble_gap_ext_adv_active(ADV_INST_PAIR)) {
+                    start_auto_sync_slot(ADV_INST_PAIR, bound_list[0]);
+                }
+                stop_ext_inst(ADV_INST_SYNC2);
+            } else if (bn == 2) {
+                if (!ble_gap_ext_adv_active(ADV_INST_PAIR)) {
+                    start_auto_sync_slot(ADV_INST_PAIR, bound_list[0]);
+                }
+                if (!ble_gap_ext_adv_active(ADV_INST_SYNC2)) {
+                    start_auto_sync_slot(ADV_INST_SYNC2, bound_list[1]);
+                }
+            } else {
+                int z0 = bound_list[auto_rot_idx % bn];
+                int z1 = bound_list[(auto_rot_idx + 1) % bn];
+                auto_rot_idx = (auto_rot_idx + 2) % bn;
+                start_auto_sync_slot(ADV_INST_PAIR, z0);
+                start_auto_sync_slot(ADV_INST_SYNC2, z1);
+            }
+        }
+#endif
     }
 }
 
@@ -497,7 +703,8 @@ void miot_multi_occ_init(void)
     s_port.log         = port_log;
 
     miot_device_init(&s_dev, &s_port);
-    miot_device_attach(&s_dev, NULL, 0, NULL, NULL, NULL);
+    miot_device_attach(&s_dev, s_es3_props, sizeof(s_es3_props) / sizeof(s_es3_props[0]),
+                       es3_on_get, es3_on_set, NULL);
 
     miot_auth_port_t ap;
     memset(&ap, 0, sizeof(ap));
@@ -519,12 +726,13 @@ void miot_multi_occ_init(void)
     ble_svc_gap_init();
     ble_svc_gatt_init();
     ble_svc_gap_device_name_set(OCC_NAME);
+    miot_gatt_set_pid(OCC_PID);
     miot_gatt_register_svcs();
     miot_gatt_bind(&s_auth, &s_dev);
     ble_att_set_preferred_mtu(247);
 
     nimble_port_freertos_init(host_task);
-    xTaskCreate(occ_scheduler_task, "miot_occ", 6144, NULL, 5, NULL);
+    xTaskCreate(occ_scheduler_task, "miot_occ", 8192, NULL, 5, NULL);
 }
 
 bool miot_multi_occ_start_pairing(int zone_idx)
@@ -539,6 +747,7 @@ bool miot_multi_occ_start_pairing(int zone_idx)
     app_config_reset_zone_miot(zone_idx);
 
     s_pair_zone        = zone_idx;
+    s_sync_mode        = false;
     s_pair_was_bound   = false;
     s_pair_deadline_ms = now_ms() + PAIR_TIMEOUT_MS;
 
@@ -566,14 +775,60 @@ void miot_multi_occ_stop_pairing(void)
 {
     if (s_pair_zone >= 0) {
         s_pair_zone = -1;
+        s_sync_mode = false;
         stop_ext_inst(ADV_INST_PAIR);
         stop_ext_inst(ADV_INST_BEACON);
+#if CONFIG_BT_NIMBLE_EXT_ADV
+        stop_ext_inst(ADV_INST_SYNC2);
+#endif
     }
+}
+
+bool miot_multi_occ_start_sync(int zone_idx)
+{
+    if (!s_ble_ready || zone_idx < 0 || zone_idx >= MAX_ZONES) return false;
+    zone_slot_t *z = app_config_zone(zone_idx);
+    if (!z || !z->used || !z->miot_bound) return false;
+
+    miot_multi_occ_stop_pairing();
+
+    s_pair_zone        = zone_idx;
+    s_sync_mode        = true;
+    s_pair_was_bound   = true;
+    s_pair_deadline_ms = now_ms() + PAIR_TIMEOUT_MS;
+
+    v_es3_state   = z->occupied;
+    v_es3_no_dur  = z->occupied ? 0 : s_dur_stage[zone_idx];
+    v_es3_has_dur = z->occupied ? s_dur_stage[zone_idx] : 0;
+
+    miot_auth_port_t ap;
+    memset(&ap, 0, sizeof(ap));
+    ap.notify_0010 = miot_gatt_notify_auth_0010;
+    ap.notify_0019 = miot_gatt_notify_auth_0019;
+    ap.save        = id_save;
+    ap.load        = id_load;
+    ap.random      = port_random;
+    miot_auth_init(&s_auth, &ap);
+    miot_auth_prepare(&s_auth);
+    miot_device_session_reset(&s_dev);
+
+    ESP_LOGI(TAG, "Start Mi Home GATT sync for Zone[%d] (%s) MAC=%02X:%02X:%02X:%02X:%02X:%02X",
+             zone_idx, z->name,
+             z->miot_mac_air[5], z->miot_mac_air[4], z->miot_mac_air[3],
+             z->miot_mac_air[2], z->miot_mac_air[1], z->miot_mac_air[0]);
+
+    start_pairing_adv(true);
+    return true;
 }
 
 int miot_multi_occ_pairing_zone(void)
 {
     return s_pair_zone;
+}
+
+bool miot_multi_occ_is_sync_mode(void)
+{
+    return s_pair_zone >= 0 && s_sync_mode;
 }
 
 void miot_multi_occ_notify_state(int zone_idx, uint8_t occupied)

@@ -14,11 +14,18 @@ void miot_multi_occ_init(void);
  *  Timeout is 120 seconds or until binding succeeds. */
 bool miot_multi_occ_start_pairing(int zone_idx);
 
-/** Cancel active Mi Home pairing mode and return to normal multi-zone beacon rotation. */
+/** Enter 2-minute connectable bound GATT sync mode for an already-bound zone
+ *  (lets Mi Home App connect to read/write ES3 custom duration 6.13/6.14 without re-pairing). */
+bool miot_multi_occ_start_sync(int zone_idx);
+
+/** Cancel active Mi Home pairing/sync mode and return to normal multi-zone beacon rotation. */
 void miot_multi_occ_stop_pairing(void);
 
-/** Returns currently pairing zone index, or -1 if not in pairing mode. */
+/** Returns currently pairing/syncing zone index, or -1 if none. */
 int  miot_multi_occ_pairing_zone(void);
+
+/** Returns true if active GATT window is bound sync mode (false = fresh pairing). */
+bool miot_multi_occ_is_sync_mode(void);
 
 /** Notify engine that a zone's occupancy changed (triggers immediate burst broadcast). */
 void miot_multi_occ_notify_state(int zone_idx, uint8_t occupied);

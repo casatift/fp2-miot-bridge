@@ -94,6 +94,7 @@ static esp_err_t h_status(httpd_req_t *req)
     wifi_ap_record_t ap;
     cJSON_AddNumberToObject(root, "rssi", (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) ? ap.rssi : 0);
     cJSON_AddNumberToObject(root, "pair_zone", miot_multi_occ_pairing_zone());
+    cJSON_AddBoolToObject(root, "sync_mode", miot_multi_occ_is_sync_mode());
     const esp_partition_t *running = esp_ota_get_running_partition();
     cJSON_AddStringToObject(root, "ota_part", running ? running->label : "?");
     cJSON_AddNumberToObject(root, "max_fp2", MAX_FP2_DEVICES);
@@ -358,7 +359,8 @@ static esp_err_t h_zone_pair(httpd_req_t *req)
     cJSON_Delete(j);
 
     bool ok = true;
-    if (start) ok = miot_multi_occ_start_pairing(idx);
+    if (start == 2) ok = miot_multi_occ_start_sync(idx);
+    else if (start == 1) ok = miot_multi_occ_start_pairing(idx);
     else miot_multi_occ_stop_pairing();
 
     cJSON *resp = cJSON_CreateObject();

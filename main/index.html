@@ -151,7 +151,7 @@ pre.log{margin:0;background:#F7F7F5;border:1px solid var(--border);border-radius
         <path d="M7.5 16.5a6.5 6.5 0 0 1 0-9M16.5 7.5a6.5 6.5 0 0 1 0 9M4.5 19.5a10.5 10.5 0 0 1 0-15M19.5 4.5a10.5 10.5 0 0 1 0 15"/>
       </svg>
       <span>FP2 Bridge</span>
-      <span class="mono ver" id="fwVer">v1.1.6</span>
+      <span class="mono ver" id="fwVer">v1.1.7</span>
     </div>
     <nav id="tabs">
       <button class="on" data-t="zones">分区与米家</button>
@@ -413,7 +413,9 @@ async function load(){
     connTxt.innerHTML=`${d.mqtt_ok?'MQTT 在线':'MQTT 离线'} · <span class="mono">${d.rssi} dBm</span>`;
     heapTop.textContent=fmtMem(d.free_heap);
     if(d.pair_zone>=0){
-      stPill.className='pill warn'; stPill.textContent='米家配对中 · Zone #'+d.pair_zone;
+      stPill.className='pill warn';
+      stPill.textContent=(d.sync_mode?'蓝牙同步中 · Zone #':'米家配对中 · Zone #')+d.pair_zone;
+      stopPairBtn.textContent=d.sync_mode?'停止同步':'停止配对';
       stopPairBtn.style.display='inline-flex';
     }else{
       stPill.className='pill ok'; stPill.textContent='运行正常';
@@ -479,7 +481,7 @@ async function load(){
     }else{
       zoneList.innerHTML=d.zones.map(z=>{
         const isP=(d.pair_zone===z.idx);
-        const st=isP?`<span class="pill warn"><i class="dot warn"></i>配对中</span>`
+        const st=isP?`<span class="pill warn"><i class="dot warn"></i>${d.sync_mode?'同步中':'配对中'}</span>`
           :(z.miot_bound?`<span class="pill ok"><i class="dot on"></i>已绑定</span>`:`<span class="pill">未绑定</span>`);
         return `<div class="list-row zone-grid">
           <div><div class="name-main">${esc(z.name)}</div><div class="name-sub">FP2 #${z.fp2_idx} · Zone #${z.idx}</div></div>
@@ -488,6 +490,7 @@ async function load(){
           <div class="hide-m">${st}</div>
           <div class="hide-m"><label class="sw"><input type="checkbox" ${z.miot_enabled?'checked':''} onchange="toggleZone(${z.idx},this.checked?1:0)"><span></span></label></div>
           <div class="act">
+            ${z.miot_bound?`<button class="btn sm pri" onclick="syncZone(${z.idx})">连接同步</button>`:''}
             <button class="btn sm ${z.miot_bound?'':'pri'}" onclick="pairZone(${z.idx},${z.miot_bound?1:0})">${z.miot_bound?'重新配对':'米家配对'}</button>
             <button class="btn sm" onclick="renameZone(${z.idx},'${esc(z.name).replace(/'/g,'')}')">改名</button>
           </div>
@@ -576,6 +579,11 @@ async function pairZone(idx,bound){
   if(bound&&!confirm('该分区已绑定米家！重新配对会清空当前密钥，导致米家内旧设备断联，需在米家删除后重新添加。确认继续？'))return;
   await api('/api/zone_pair',{method:'POST',body:JSON.stringify({idx,start:1})});
   toast('已开启 Zone #'+idx+' 米家配对广播 (3 分钟)');
+  load();
+}
+async function syncZone(idx){
+  await api('/api/zone_pair',{method:'POST',body:JSON.stringify({idx,start:2})});
+  toast('已开启 Zone #'+idx+' 蓝牙连接同步 (2 分钟)，可在米家 App 下发自定义时长');
   load();
 }
 async function stopPair(){
