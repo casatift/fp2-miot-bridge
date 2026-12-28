@@ -59,16 +59,21 @@ static void generate_uuid(char out[40])
 
 static void generate_zone_mac_air(int zone_idx, uint8_t mac_air[6])
 {
-    uint8_t base[6];
-    esp_read_mac(base, ESP_MAC_BT);
-    /* Derive deterministic unique Random Static MAC per zone slot (LSB order).
+    /* Generate a true hardware-random BLE Random Static MAC (LSB order).
      * Random Static address requires top two bits of MSB (mac_air[5]) == 11b. */
-    mac_air[0] = (uint8_t)((base[5] + 0x20 + zone_idx) & 0xFF);
-    mac_air[1] = (uint8_t)(base[4] ^ 0x5A);
-    mac_air[2] = base[3];
-    mac_air[3] = base[2];
-    mac_air[4] = base[1];
-    mac_air[5] = (uint8_t)((base[0] & 0x3F) | 0xC0);
+    for (int tries = 0; tries < 16; tries++) {
+        esp_fill_random(mac_air, 6);
+        mac_air[5] |= 0xC0;
+        bool dup = false;
+        for (int i = 0; i < MAX_ZONES; i++) {
+            if (i != zone_idx && s_zones[i].used &&
+                memcmp(s_zones[i].miot_mac_air, mac_air, 6) == 0) {
+                dup = true;
+                break;
+            }
+        }
+        if (!dup) break;
+    }
 }
 
 void app_config_lock(void)
@@ -352,6 +357,7 @@ void app_config_reset_zone_miot(int idx)
     s_zones[idx].miot_bound = false;
     memset(&s_zones[idx].miot_id, 0, sizeof(s_zones[idx].miot_id));
     s_zones[idx].miot_fcnt = 1;
+    generate_zone_mac_air(idx, s_zones[idx].miot_mac_air);
     app_config_save_zone(idx);
 }
 
