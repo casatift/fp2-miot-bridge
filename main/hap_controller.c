@@ -34,6 +34,7 @@ typedef struct {
     hap_session_t sess;
     uint32_t      next_retry_ms;
     uint32_t      last_rx_ms;
+    uint32_t      last_cnum;
     char          ev_buf[2048];
     size_t        ev_len;
 } fp2_conn_t;
@@ -41,6 +42,7 @@ typedef struct {
 static fp2_conn_t          *s_conns;
 static hap_ctrl_callbacks_t s_cbs;
 static volatile bool        s_drop_req[MAX_FP2_DEVICES];
+static volatile bool        s_resync_req[MAX_FP2_DEVICES];
 static volatile bool        s_unpair_req[MAX_FP2_DEVICES];
 static volatile int         s_unpair_res[MAX_FP2_DEVICES]; /* 0=pending, 1=remote_ok, -1=local_only */
 
@@ -548,9 +550,10 @@ static bool hap_uuid_is(const char *type_str, const char *short_hex)
     return false;
 }
 
-/* Parse /accessories JSON, allocate zone slots, and subscribe to events */
-static int sync_accessories_and_subscribe(int fp2_idx, hap_session_t *sess)
+/* Parse /accessories JSON, allocate zone slots, prune deleted zones, and subscribe to events */
+static int sync_accessories_and_subscribe(int fp2_idx, hap_session_t *sess, bool *out_changed)
 {
+    if (out_changed) *out_changed = false;
     fp2_device_t *d = app_config_fp2(fp2_idx);
     if (!d) return -1;
     char host[32];
@@ -574,6 +577,10 @@ static int sync_accessories_and_subscribe(int fp2_idx, hap_session_t *sess)
     cJSON *accs = cJSON_GetObjectItem(root, "accessories");
     cJSON *acc = NULL;
     int zone_seq = 0;
+    uint16_t seen_aid[MAX_ZONES];
+    uint16_t seen_iid[MAX_ZONES];
+    int seen_cnt = 0;
+    bool changed = false;
 
     app_config_lock();
     cJSON_ArrayForEach(acc, accs) {
@@ -609,7 +616,19 @@ static int sync_accessories_and_subscribe(int fp2_idx, hap_session_t *sess)
                 }
                 if (occ_iid > 0) {
                     zone_seq++;
+                    if (seen_cnt < MAX_ZONES) {
+                        seen_aid[seen_cnt] = aid;
+                        seen_iid[seen_cnt] = occ_iid;
+                        seen_cnt++;
+                    }
                     if (!zname[0]) snprintf(zname, sizeof(zname), "%.24s_Z%u", d->name, (unsigned)(zone_seq & 0xFF));
+                    int prev_zi = app_config_find_zone((uint8_t)fp2_idx, aid, occ_iid);
+                    if (prev_zi < 0) {
+                        changed = true;
+                    } else {
+                        zone_slot_t *pz = app_config_zone(prev_zi);
+                        if (pz && strcmp(pz->name, zname) != 0) changed = true;
+                    }
                     int zi = app_config_alloc_zone((uint8_t)fp2_idx, aid, occ_iid, zname);
                     if (zi >= 0) {
                         zone_slot_t *z = app_config_zone(zi);
@@ -645,6 +664,26 @@ static int sync_accessories_and_subscribe(int fp2_idx, hap_session_t *sess)
             }
         }
     }
+    /* Prune zones removed in Aqara Home (guarded by seen_cnt > 0 to avoid accidental wipe) */
+    if (seen_cnt > 0) {
+        for (int i = 0; i < MAX_ZONES; i++) {
+            zone_slot_t *z = app_config_zone(i);
+            if (!z || !z->used || z->fp2_idx != fp2_idx) continue;
+            bool still_exists = false;
+            for (int k = 0; k < seen_cnt; k++) {
+                if (seen_aid[k] == z->aid && seen_iid[k] == z->iid) {
+                    still_exists = true;
+                    break;
+                }
+            }
+            if (!still_exists) {
+                ESP_LOGW(TAG, "FP2[%d] pruning deleted Zone[%d] (%s, aid=%u iid=%u)",
+                         fp2_idx, i, z->name, z->aid, z->iid);
+                app_config_delete_zone(i);
+                changed = true;
+            }
+        }
+    }
     /* Propagate initial lux to all zones belonging to this FP2 */
     for (int i = 0; i < MAX_ZONES; i++) {
         zone_slot_t *z = app_config_zone(i);
@@ -653,6 +692,7 @@ static int sync_accessories_and_subscribe(int fp2_idx, hap_session_t *sess)
     app_config_save_fp2(fp2_idx);
     app_config_unlock();
     cJSON_Delete(root);
+    if (out_changed) *out_changed = changed;
 
     char *sub_str = cJSON_PrintUnformatted(sub_root);
     cJSON_Delete(sub_root);
@@ -660,8 +700,8 @@ static int sync_accessories_and_subscribe(int fp2_idx, hap_session_t *sess)
 
     int put_st = hap_http_request(sess, "PUT", "/characteristics", host, sub_str, NULL, NULL);
     free(sub_str);
-    ESP_LOGI(TAG, "FP2[%d] synced %d zones, lux_iid=%u, subscribe HTTP=%d",
-             fp2_idx, zone_seq, d->lux_iid, put_st);
+    ESP_LOGI(TAG, "FP2[%d] synced %d zones (changed=%d), lux_iid=%u, subscribe HTTP=%d",
+             fp2_idx, zone_seq, changed ? 1 : 0, d->lux_iid, put_st);
     return (put_st == 204 || put_st == 200 || put_st == 207) ? 0 : -1;
 }
 
@@ -831,13 +871,79 @@ static void hap_ctrl_task(void *param)
     if (!s_conns) { ESP_LOGE(TAG, "OOM s_conns"); vTaskDelete(NULL); return; }
     for (int i = 0; i < MAX_FP2_DEVICES; i++) s_conns[i].sock = -1;
 
+    mdns_search_once_t *mdns_watch = NULL;
+    uint32_t next_mdns_watch_ms = now_ms() + 10000;
+
     for (;;) {
         uint32_t t = now_ms();
 
-        /* Handle drop requests and reconnect offline paired FP2s */
+        /* Non-blocking async mDNS c# watcher: detects zone add/delete/rename in Aqara Home */
+        if (mdns_watch) {
+            mdns_result_t *wres = NULL;
+            if (mdns_query_async_get_results(mdns_watch, 0, &wres, NULL)) {
+                for (mdns_result_t *r = wres; r; r = r->next) {
+                    const char *hid = NULL;
+                    uint32_t cnum = 0;
+                    for (size_t k = 0; k < r->txt_count; k++) {
+                        if (!r->txt[k].key || !r->txt[k].value) continue;
+                        if (strcmp(r->txt[k].key, "id") == 0) hid = r->txt[k].value;
+                        else if (strcmp(r->txt[k].key, "c#") == 0) cnum = (uint32_t)strtoul(r->txt[k].value, NULL, 10);
+                    }
+                    if (!hid || cnum == 0) continue;
+                    int fi = app_config_find_fp2_by_hap_id(hid);
+                    if (fi >= 0 && s_conns[fi].active) {
+                        if (s_conns[fi].last_cnum == 0) {
+                            s_conns[fi].last_cnum = cnum;
+                        } else if (s_conns[fi].last_cnum != cnum) {
+                            ESP_LOGI(TAG, "FP2[%d] mDNS c# changed (%u -> %u), auto-resyncing zones",
+                                     fi, (unsigned)s_conns[fi].last_cnum, (unsigned)cnum);
+                            s_conns[fi].last_cnum = cnum;
+                            s_resync_req[fi] = true;
+                        }
+                    }
+                }
+                if (wres) mdns_query_results_free(wres);
+                mdns_query_async_delete(mdns_watch);
+                mdns_watch = NULL;
+                next_mdns_watch_ms = now_ms() + 10000;
+            }
+        } else if ((int32_t)(t - next_mdns_watch_ms) >= 0) {
+            bool any_active = false;
+            for (int i = 0; i < MAX_FP2_DEVICES; i++) {
+                if (s_conns[i].active) { any_active = true; break; }
+            }
+            if (any_active) {
+                mdns_watch = mdns_query_async_new(NULL, "_hap", "_tcp", MDNS_TYPE_PTR, 1500, 16, NULL);
+            }
+            next_mdns_watch_ms = t + 10000;
+        }
+
+        /* Handle drop/resync requests and reconnect offline paired FP2s */
         for (int i = 0; i < MAX_FP2_DEVICES; i++) {
             fp2_conn_t *c = &s_conns[i];
             fp2_device_t *d = app_config_fp2(i);
+
+            if (s_resync_req[i]) {
+                s_resync_req[i] = false;
+                if (c->active && c->sock >= 0 && d && d->used && d->paired) {
+                    struct timeval tv4 = { .tv_sec = 4, .tv_usec = 0 };
+                    setsockopt(c->sock, SOL_SOCKET, SO_RCVTIMEO, &tv4, sizeof(tv4));
+                    bool changed = false;
+                    if (sync_accessories_and_subscribe(i, &c->sess, &changed) == 0) {
+                        struct timeval tv_ev = { .tv_sec = 0, .tv_usec = 200000 };
+                        setsockopt(c->sock, SOL_SOCKET, SO_RCVTIMEO, &tv_ev, sizeof(tv_ev));
+                        c->ev_len = 0;
+                        if (s_cbs.on_fp2_ready) s_cbs.on_fp2_ready(i);
+                    } else {
+                        ESP_LOGW(TAG, "FP2[%d] online resync failed, reconnecting...", i);
+                        close(c->sock);
+                        c->sock = -1;
+                        c->active = false;
+                        d->connected = false;
+                        c->next_retry_ms = now_ms() + 1000;
+                    }
+                }
+            }
 
             if (s_unpair_req[i]) {
                 s_unpair_req[i] = false;
@@ -897,7 +1003,7 @@ static void hap_ctrl_task(void *param)
                 c->next_retry_ms = now_ms() + 10000;
                 continue;
             }
-            if (sync_accessories_and_subscribe(i, &c->sess) != 0) {
+            if (sync_accessories_and_subscribe(i, &c->sess, NULL) != 0) {
                 close(sock);
                 snprintf(d->last_err, sizeof(d->last_err), "Accessories sync failed");
                 c->next_retry_ms = now_ms() + 10000;
@@ -1000,6 +1106,13 @@ void hap_controller_drop(int fp2_idx)
 {
     if (fp2_idx >= 0 && fp2_idx < MAX_FP2_DEVICES) {
         s_drop_req[fp2_idx] = true;
+    }
+}
+
+void hap_controller_resync(int fp2_idx)
+{
+    if (fp2_idx >= 0 && fp2_idx < MAX_FP2_DEVICES) {
+        s_resync_req[fp2_idx] = true;
     }
 }
 

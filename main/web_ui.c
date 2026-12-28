@@ -327,6 +327,23 @@ static esp_err_t h_rename_zone(httpd_req_t *req)
     return send_json(req, resp);
 }
 
+static esp_err_t h_resync_fp2(httpd_req_t *req)
+{
+    char *body = read_post_body(req);
+    if (!body) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad body");
+    cJSON *j = cJSON_Parse(body);
+    free(body);
+    if (!j) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad json");
+    cJSON *idx_j = cJSON_GetObjectItem(j, "idx");
+    if (cJSON_IsNumber(idx_j)) {
+        hap_controller_resync(idx_j->valueint);
+    }
+    cJSON_Delete(j);
+    cJSON *resp = cJSON_CreateObject();
+    cJSON_AddBoolToObject(resp, "ok", true);
+    return send_json(req, resp);
+}
+
 static esp_err_t h_del_fp2(httpd_req_t *req)
 {
     char *body = read_post_body(req);
@@ -537,6 +554,7 @@ void web_ui_init(void)
         { .uri = "/api/pair_fp2",    .method = HTTP_POST, .handler = h_pair_fp2 },
         { .uri = "/api/rename_fp2",  .method = HTTP_POST, .handler = h_rename_fp2 },
         { .uri = "/api/rename_zone", .method = HTTP_POST, .handler = h_rename_zone },
+        { .uri = "/api/resync_fp2",  .method = HTTP_POST, .handler = h_resync_fp2 },
         { .uri = "/api/del_fp2",     .method = HTTP_POST, .handler = h_del_fp2 },
         { .uri = "/api/zone_pair",   .method = HTTP_POST, .handler = h_zone_pair },
         { .uri = "/api/zone_toggle", .method = HTTP_POST, .handler = h_zone_toggle },

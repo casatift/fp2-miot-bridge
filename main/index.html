@@ -468,6 +468,7 @@ async function load(){
           <div class="name-sub mono">${esc(f.ip)}:${f.port} · ${esc(f.hap_id)}</div>
         </div>
         <div class="act" style="flex:0 0 auto">
+          <button class="btn sm" onclick="resyncFp2(${f.idx})">同步</button>
           <button class="btn sm" onclick="renameFp2(${f.idx},'${esc(f.name).replace(/'/g,'')}')">改名</button>
           <button class="btn sm danger" onclick="delFp2(${f.idx})">删除</button>
         </div>
@@ -568,6 +569,11 @@ async function renameZone(idx,oldN){
   const n=prompt('输入新的分区名称（同步至 HA 与 HomeKit）：',oldN); if(!n)return;
   await api('/api/rename_zone',{method:'POST',body:JSON.stringify({idx,name:n.trim()})});
   toast('已更新分区名称'); load();
+}
+async function resyncFp2(idx){
+  await api('/api/resync_fp2',{method:'POST',body:JSON.stringify({idx})});
+  toast('已触发分区同步，稍候自动刷新');
+  setTimeout(loadStatus, 1200);
 }
 async function delFp2(idx){
   if(!confirm('确认解除配对并删除该 FP2 及其所有分区？'))return;

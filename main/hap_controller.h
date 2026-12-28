@@ -45,6 +45,9 @@ bool hap_controller_unpair_and_delete(int fp2_idx);
 /** Request immediate reconnect/disconnect for an FP2 slot. */
 void hap_controller_drop(int fp2_idx);
 
+/** Request immediate /accessories resync (add/delete/rename zones) for an FP2 slot. */
+void hap_controller_resync(int fp2_idx);
+
 #ifdef __cplusplus
 }
 #endif

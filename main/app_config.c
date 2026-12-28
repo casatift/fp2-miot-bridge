@@ -361,6 +361,21 @@ void app_config_reset_zone_miot(int idx)
     app_config_save_zone(idx);
 }
 
+void app_config_delete_zone(int idx)
+{
+    if (idx < 0 || idx >= MAX_ZONES) return;
+    memset(&s_zones[idx], 0, sizeof(s_zones[idx]));
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
+    char key[16];
+    snprintf(key, sizeof(key), "zn_%d", idx);
+    nvs_erase_key(h, key);
+    snprintf(key, sizeof(key), "zf_%d", idx);
+    nvs_erase_key(h, key);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
 void app_config_delete_zones_for_fp2(uint8_t fp2_idx)
 {
     nvs_handle_t h;

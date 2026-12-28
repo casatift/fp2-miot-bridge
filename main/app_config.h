@@ -87,6 +87,7 @@ int  app_config_alloc_zone(uint8_t fp2_idx, uint16_t aid, uint16_t iid, const ch
 void app_config_save_zone(int idx);
 void app_config_save_zone_fcnt(int idx);
 void app_config_reset_zone_miot(int idx);
+void app_config_delete_zone(int idx);
 void app_config_delete_zones_for_fp2(uint8_t fp2_idx);
 
 #ifdef __cplusplus
