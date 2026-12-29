@@ -38,14 +38,26 @@ static const char *TAG = "MIOT-OCC";
 #define OCC_OBJ_HAS_SOMEONE_DUR 0x4850   /* 2.p.1080 u8: 0..255 min */
 #define OCC_OBJ_BATTERY         0x100A   /* standard u8: % */
 
-/* BLE 5.0 Extended Advertising instances (with legacy_pdu = 1) */
+/* BLE 5.0 Extended Advertising instances (with legacy_pdu = 1):
+ *   inst 0: connectable pairing / background auto-sync slot 0
+ *   inst 1: connectable background auto-sync slot 1
+ *   inst 2..4: up to 3 concurrent non-connectable MiBeacon v5 data burst slots
+ */
 #define ADV_INST_PAIR        0        /* Connectable pairing / sync slot 0 */
-#define ADV_INST_BEACON      1        /* Non-connectable encrypted MiBeacon v5 */
-#define ADV_INST_SYNC2       2        /* Connectable background auto-sync slot 1 */
+#define ADV_INST_SYNC2       1        /* Connectable background auto-sync slot 1 */
+#define ADV_INST_DATA_BASE   2        /* Non-connectable encrypted MiBeacon v5 base */
+#define ADV_INST_BEACON      ADV_INST_DATA_BASE
+#if CONFIG_BT_NIMBLE_EXT_ADV
+#define DATA_SLOT_COUNT      3        /* 3 concurrent BLE 5.0 burst slots (S3 / C3) */
+#else
+#define DATA_SLOT_COUNT      1        /* 1 legacy slot (classic ESP32 BLE 4.2) */
+#endif
 
 #define PAIR_TIMEOUT_MS      120000
 #define BURST_COUNT          4
 #define BURST_GAP_MS         60
+#define BURST_INTERLEAVE_MS  20
+#define BURST_POOL_MAX       24
 #define AUTO_SYNC_ROT_MS     2000
 
 typedef struct {
@@ -56,7 +68,20 @@ typedef struct {
     uint32_t ts_ms;
 } burst_item_t;
 
+typedef struct {
+    bool     active;
+    uint8_t  prio;       /* 1=occupancy state (high), 0=lux/dur/battery (low) */
+    int      zone_idx;
+    uint16_t obj_id;
+    uint8_t  u8_val;
+    float    f32_val;
+    uint32_t ts_ms;
+    uint8_t  rem;
+    uint32_t next_tx_ms;
+} burst_slot_t;
+
 static QueueHandle_t s_burst_q;
+static burst_slot_t  s_pool[BURST_POOL_MAX];
 static bool          s_ble_ready;
 static int           s_pair_zone = -1;
 static bool          s_sync_mode;
@@ -395,7 +420,14 @@ static void start_pairing_adv(bool connectable)
                   frame, (uint8_t)fl, bound_flag, (uint8_t)z->miot_fcnt, 0);
 }
 
-static void send_zone_beacon(int zone_idx, uint16_t obj_id, uint8_t u8_val, float f32_val,
+static void stop_all_data_slots(void)
+{
+    for (int s = 0; s < DATA_SLOT_COUNT; s++) {
+        stop_ext_inst((uint8_t)(ADV_INST_DATA_BASE + s));
+    }
+}
+
+static void send_zone_beacon(uint8_t inst, int zone_idx, uint16_t obj_id, uint8_t u8_val, float f32_val,
                              bool wake_flag, int max_events)
 {
     zone_slot_t *z = app_config_zone(zone_idx);
@@ -429,10 +461,11 @@ static void send_zone_beacon(int zone_idx, uint16_t obj_id, uint8_t u8_val, floa
 
     /* Non-connectable legacy PDU beacon with this zone's unique Random Static MAC */
     uint16_t itvl = wake_flag ? 32 : 48; /* 20ms fast burst on state change, 30ms for heartbeat */
-    start_ext_adv(ADV_INST_BEACON, z->miot_mac_air, false, itvl, itvl,
+    start_ext_adv(inst, z->miot_mac_air, false, itvl, itvl,
                   frame, (uint8_t)fl, true, (uint8_t)z->miot_fcnt, max_events);
 }
 
+#if CONFIG_BT_NIMBLE_EXT_ADV
 static void start_auto_sync_slot(uint8_t inst, int zone_idx)
 {
     zone_slot_t *z = app_config_zone(zone_idx);
@@ -451,6 +484,7 @@ static void start_auto_sync_slot(uint8_t inst, int zone_idx)
     start_ext_adv(inst, z->miot_mac_air, true, 240, 320,
                   frame, sizeof(frame), true, (uint8_t)(z->miot_fcnt & 0xFF), 0);
 }
+#endif
 
 static int find_bound_zone_by_mac(const uint8_t mac_air[6])
 {
@@ -512,7 +546,7 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg)
         miot_gatt_on_disconnect();
         miot_auth_on_disconnect(&s_auth);
         miot_device_session_reset(&s_dev);
-        stop_ext_inst(ADV_INST_BEACON);
+        stop_all_data_slots();
         if (s_auto_zone >= 0) {
             ESP_LOGI(TAG, "Auto GATT sync finished for Zone[%d]", s_auto_zone);
             s_auto_zone = -1;
@@ -570,6 +604,68 @@ static void host_task(void *param)
     nimble_port_freertos_deinit();
 }
 
+static void pool_upsert(const burst_item_t *ev)
+{
+    uint8_t prio = (ev->obj_id == OCC_OBJ_STATE) ? 1 : 0;
+
+    /* Coalesce: overwrite pending entry for the same (zone_idx, obj_id) */
+    for (int i = 0; i < BURST_POOL_MAX; i++) {
+        if (s_pool[i].active && s_pool[i].zone_idx == ev->zone_idx && s_pool[i].obj_id == ev->obj_id) {
+            s_pool[i].u8_val     = ev->u8_val;
+            s_pool[i].f32_val    = ev->f32_val;
+            s_pool[i].ts_ms      = ev->ts_ms;
+            s_pool[i].prio       = prio;
+            s_pool[i].rem        = BURST_COUNT;
+            s_pool[i].next_tx_ms = 0;
+            return;
+        }
+    }
+
+    int slot = -1;
+    for (int i = 0; i < BURST_POOL_MAX; i++) {
+        if (!s_pool[i].active) { slot = i; break; }
+    }
+    /* If pool is full and incoming is high-priority occupancy, evict a low-priority entry */
+    if (slot < 0 && prio == 1) {
+        for (int i = 0; i < BURST_POOL_MAX; i++) {
+            if (s_pool[i].active && s_pool[i].prio == 0) { slot = i; break; }
+        }
+    }
+    if (slot < 0) return;
+
+    s_pool[slot].active     = true;
+    s_pool[slot].prio       = prio;
+    s_pool[slot].zone_idx   = ev->zone_idx;
+    s_pool[slot].obj_id     = ev->obj_id;
+    s_pool[slot].u8_val     = ev->u8_val;
+    s_pool[slot].f32_val    = ev->f32_val;
+    s_pool[slot].ts_ms      = ev->ts_ms;
+    s_pool[slot].rem        = BURST_COUNT;
+    s_pool[slot].next_tx_ms = 0;
+}
+
+static void drain_burst_queue(uint32_t wait_ms)
+{
+    burst_item_t ev;
+    if (wait_ms > 0) {
+        if (xQueueReceive(s_burst_q, &ev, pdMS_TO_TICKS(wait_ms)) == pdTRUE) {
+            pool_upsert(&ev);
+        }
+    }
+    while (xQueueReceive(s_burst_q, &ev, 0) == pdTRUE) {
+        pool_upsert(&ev);
+    }
+}
+
+static bool pool_item_better(const burst_slot_t *a, const burst_slot_t *b)
+{
+    if (a->prio != b->prio) return a->prio > b->prio;               /* high-prio occupancy first */
+    bool a_first = (a->rem == BURST_COUNT);
+    bool b_first = (b->rem == BURST_COUNT);
+    if (a_first != b_first) return a_first;                         /* first packet beats retries */
+    return (int32_t)(a->next_tx_ms - b->next_tx_ms) < 0;            /* earliest due first */
+}
+
 static void occ_scheduler_task(void *param)
 {
     (void)param;
@@ -608,25 +704,93 @@ static void occ_scheduler_task(void *param)
         }
         logged_in = 0;
 
-        /* Pure event-driven reporting: block on burst queue (<1ms wakeup), no periodic heartbeat */
-        burst_item_t ev;
-        if (xQueueReceive(s_burst_q, &ev, pdMS_TO_TICKS(250)) == pdTRUE) {
-            for (int r = 0; r < BURST_COUNT && s_pair_zone < 0; r++) {
-                send_zone_beacon(ev.zone_idx, ev.obj_id, ev.u8_val, ev.f32_val, true, 3);
-                if (r == 0) {
-                    if (ev.obj_id == OCC_OBJ_STATE) {
-                        ESP_LOGI(TAG, "Zone[%d] BLE burst state=%u sent in %lu ms",
-                                 ev.zone_idx, ev.u8_val, (unsigned long)(now_ms() - ev.ts_ms));
-                    } else if (ev.obj_id == OCC_OBJ_HAS_SOMEONE_DUR || ev.obj_id == OCC_OBJ_NO_ONE_DUR) {
-                        ESP_LOGI(TAG, "Zone[%d] BLE burst %s=%u min",
-                                 ev.zone_idx,
-                                 ev.obj_id == OCC_OBJ_HAS_SOMEONE_DUR ? "has-someone-dur" : "no-one-dur",
-                                 ev.u8_val);
+        /* Pull any newly arrived events into the priority coalescing pool */
+        drain_burst_queue(0);
+
+        /* Dispatch up to DATA_SLOT_COUNT concurrent due items (round-robin interleaved) */
+        t = now_ms();
+        int picked[DATA_SLOT_COUNT];
+        int n_picked = 0;
+        for (int s = 0; s < DATA_SLOT_COUNT; s++) {
+            int best = -1;
+            for (int i = 0; i < BURST_POOL_MAX; i++) {
+                if (!s_pool[i].active) continue;
+                if (s_pool[i].next_tx_ms != 0 && (int32_t)(t - s_pool[i].next_tx_ms) < 0) continue;
+                /* Avoid picking the same entry or two entries for the same zone in one concurrent batch */
+                bool dup = false;
+                for (int k = 0; k < n_picked; k++) {
+                    if (picked[k] == i || s_pool[picked[k]].zone_idx == s_pool[i].zone_idx) {
+                        dup = true;
+                        break;
                     }
                 }
-                if (r + 1 < BURST_COUNT) vTaskDelay(pdMS_TO_TICKS(BURST_GAP_MS));
+                if (dup) continue;
+                if (best < 0 || pool_item_better(&s_pool[i], &s_pool[best])) {
+                    best = i;
+                }
+            }
+            if (best < 0) break;
+            picked[n_picked++] = best;
+        }
+
+        if (n_picked > 0) {
+            for (int s = 0; s < n_picked && s_pair_zone < 0; s++) {
+                burst_slot_t *it = &s_pool[picked[s]];
+                uint8_t inst = (uint8_t)(ADV_INST_DATA_BASE + s);
+                send_zone_beacon(inst, it->zone_idx, it->obj_id, it->u8_val, it->f32_val, true, 3);
+                if (it->rem == BURST_COUNT) {
+                    if (it->obj_id == OCC_OBJ_STATE) {
+                        ESP_LOGI(TAG, "Zone[%d] BLE burst[s%d] state=%u sent in %lu ms",
+                                 it->zone_idx, s, it->u8_val, (unsigned long)(now_ms() - it->ts_ms));
+                    } else if (it->obj_id == OCC_OBJ_HAS_SOMEONE_DUR || it->obj_id == OCC_OBJ_NO_ONE_DUR) {
+                        ESP_LOGI(TAG, "Zone[%d] BLE burst[s%d] %s=%u min",
+                                 it->zone_idx, s,
+                                 it->obj_id == OCC_OBJ_HAS_SOMEONE_DUR ? "has-someone-dur" : "no-one-dur",
+                                 it->u8_val);
+                    }
+                }
+                if (it->rem > 1) {
+                    it->rem--;
+                    it->next_tx_ms = now_ms() + BURST_GAP_MS;
+                } else {
+                    it->active = false;
+                }
+            }
+            /* Compute next wake delay: short interleave if more due, else until earliest next_tx_ms */
+            uint32_t now2 = now_ms();
+            uint32_t wait_ms = 250;
+            bool more_due = false;
+            for (int i = 0; i < BURST_POOL_MAX; i++) {
+                if (!s_pool[i].active) continue;
+                if (s_pool[i].next_tx_ms == 0 || (int32_t)(now2 - s_pool[i].next_tx_ms) >= 0) {
+                    more_due = true;
+                    break;
+                }
+                uint32_t rem_ms = s_pool[i].next_tx_ms - now2;
+                if (rem_ms < wait_ms) wait_ms = rem_ms;
+            }
+            if (more_due) {
+                vTaskDelay(pdMS_TO_TICKS(BURST_INTERLEAVE_MS));
+            } else {
+                /* Wait on queue so a new high-priority event wakes us in <1ms */
+                drain_burst_queue(wait_ms);
             }
             continue;
+        }
+
+        /* Idle or waiting for future retries: compute exact wait until next scheduled retry */
+        uint32_t wait_ms = 250;
+        for (int i = 0; i < BURST_POOL_MAX; i++) {
+            if (!s_pool[i].active) continue;
+            if (s_pool[i].next_tx_ms == 0 || (int32_t)(t - s_pool[i].next_tx_ms) >= 0) {
+                wait_ms = 0;
+                break;
+            }
+            uint32_t rem_ms = s_pool[i].next_tx_ms - t;
+            if (rem_ms < wait_ms) wait_ms = rem_ms;
+        }
+        if (wait_ms > 0) {
+            drain_burst_queue(wait_ms);
         }
 
         /* Duration counter matching Linptech ES3 (0..255 min, step 1 min):
@@ -777,7 +941,7 @@ void miot_multi_occ_stop_pairing(void)
         s_pair_zone = -1;
         s_sync_mode = false;
         stop_ext_inst(ADV_INST_PAIR);
-        stop_ext_inst(ADV_INST_BEACON);
+        stop_all_data_slots();
 #if CONFIG_BT_NIMBLE_EXT_ADV
         stop_ext_inst(ADV_INST_SYNC2);
 #endif
